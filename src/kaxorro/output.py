@@ -1,4 +1,4 @@
-"""Output formatting for clientdata."""
+"""Output formatting for kaxorro."""
 
 import json
 import sys
@@ -7,22 +7,30 @@ from typing import Any, Dict, List, Optional
 from rich.console import Console
 from rich.table import Table
 
+from .exceptions import InvalidFieldError
+
+# Global console state
+_no_color = False
 console = Console()
 err_console = Console(stderr=True)
 
 
-class InvalidFieldError(Exception):
-    """Invalid field specified in --format."""
+def set_no_color(value: bool) -> None:
+    """Set no-color mode for all output."""
+    global _no_color, console, err_console
+    _no_color = value
+    console = Console(no_color=value, force_terminal=not value if value else None)
+    err_console = Console(stderr=True, no_color=value, force_terminal=not value if value else None)
 
-    def __init__(self, invalid_fields: List[str], available_fields: List[str]):
-        self.invalid_fields = invalid_fields
-        self.available_fields = available_fields
-        fields_str = ", ".join(invalid_fields)
-        available_str = ", ".join(available_fields)
-        super().__init__(
-            f"Invalid field(s): {fields_str}\n"
-            f"Available fields: {available_str}"
-        )
+
+def get_console() -> Console:
+    """Get the current console instance."""
+    return console
+
+
+def get_err_console() -> Console:
+    """Get the current stderr console instance."""
+    return err_console
 
 
 def is_piped() -> bool:
@@ -60,11 +68,9 @@ def output_format(data: List[Dict[str, Any]], fields: List[str]) -> None:
         return
 
     if len(fields) == 1:
-        # Single field = plain output
         output_simple(data, fields[0])
         return
 
-    # Multiple fields = table
     table = Table(show_header=True, header_style="bold cyan")
 
     for field in fields:
@@ -137,7 +143,6 @@ class OutputHandler:
         if self.format_fields:
             fields = [f.strip() for f in self.format_fields.split(",")]
             validate_fields(fields, self.all_columns)
-            # If piped and not simple, output JSON
             if is_piped():
                 output_json(data)
             else:
@@ -164,11 +169,16 @@ def print_error(message: str) -> None:
     err_console.print(f"[red]Error:[/red] {message}")
 
 
+def print_success(message: str) -> None:
+    """Print success message."""
+    console.print(f"[green]✓[/green] {message}")
+
+
 def print_warning(message: str) -> None:
     """Print warning message to stderr."""
     err_console.print(f"[yellow]Warning:[/yellow] {message}")
 
 
 def print_info(message: str) -> None:
-    """Print info message to stderr."""
-    err_console.print(f"[blue]Info:[/blue] {message}")
+    """Print info message."""
+    console.print(f"[blue]→[/blue] {message}")

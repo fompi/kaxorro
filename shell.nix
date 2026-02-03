@@ -4,13 +4,13 @@ let
   python = pkgs.python311;
   pythonPackages = python.pkgs;
 
-  # Create a wrapper script for clientdata
-  clientdataWrapper = pkgs.writeShellScriptBin "clientdata" ''
-    exec ${python}/bin/python -m clientdata.cli "$@"
+  # Create a wrapper script for kaxorro
+  kaxorroWrapper = pkgs.writeShellScriptBin "kaxorro" ''
+    exec ${python}/bin/python -m kaxorro.cli "$@"
   '';
 in
 pkgs.mkShell {
-  name = "clientdata";
+  name = "kaxorro";
 
   buildInputs = [
     python
@@ -19,22 +19,26 @@ pkgs.mkShell {
     pythonPackages.rich
     pythonPackages.httpx
     pythonPackages.pyyaml
-    clientdataWrapper
+    kaxorroWrapper
   ];
 
   shellHook = ''
-    # Add src to PYTHONPATH so we can import clientdata
+    # Add src to PYTHONPATH so we can import kaxorro
     export PYTHONPATH="$PWD/src:$PYTHONPATH"
 
     echo ""
-    echo "╭─────────────────────────────────────╮"
-    echo "│  clientdata development environment │"
-    echo "╰─────────────────────────────────────╯"
+    echo "╭──────────────────────────────────╮"
+    echo "│  kaxorro development environment │"
+    echo "╰──────────────────────────────────╯"
     echo ""
     echo "Commands:"
-    echo "  clientdata --help     Show help"
-    echo "  clientdata login      Configure a client"
-    echo "  clientdata clients    List configured clients"
+    echo "  kaxorro list             List clients"
+    echo "  kaxorro new <name>       Create client"
+    echo "  kaxorro providers        List providers"
+    echo "  kaxorro services         List services"
+    echo ""
+    echo "  kaxorro <client> domains     List domains"
+    echo "  kaxorro <client> vms         List VMs"
     echo ""
   '';
 }

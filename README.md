@@ -1,15 +1,14 @@
-# clientdata
+# kaxorro
 
-CLI para consultar datos de infraestructura de clientes desde Cloudflare y Hetzner.
+CLI para gestionar infraestructura de clientes desde múltiples proveedores.
 
 ## Instalación
 
 ### Con Nix (recomendado)
 
 ```bash
-cd clientdata
 nix-shell
-clientdata --help
+kaxorro --help
 ```
 
 ### Manual
@@ -19,68 +18,351 @@ pip install typer rich httpx pyyaml
 python3 run.py --help
 ```
 
-## Configuración rápida
+### Dependencias opcionales
 
 ```bash
-# Configurar un cliente interactivamente
-clientdata login
+# AWS Route53 support
+pip install boto3
 
-# O editar manualmente ~/.clientdata.yaml
+# Config encryption
+pip install cryptography
+
+# Development/testing
+pip install pytest pytest-cov respx mypy
 ```
 
-## Comandos disponibles
+## Conceptos
 
-| Comando | Descripción |
-|---------|-------------|
-| `login` | Configurar credenciales de un cliente |
-| `clients` | Listar clientes configurados |
-| `cf-zones` | Listar zonas DNS en Cloudflare |
-| `cf-zone-data` | Listar registros DNS de una zona |
-| `hz-vms` | Listar máquinas virtuales en Hetzner Cloud |
-| `hz-pcs` | Listar servidores físicos en Hetzner Robot |
+### Proveedores
 
-## Uso
+Los proveedores son las fuentes de datos (Cloudflare, Hetzner, AWS, etc.). Cada proveedor puede ofrecer uno o más servicios.
+
+| Proveedor | Servicios | Credenciales |
+|-----------|-----------|--------------|
+| `cloudflare` | domains, hosts | api_token |
+| `hetzner-cloud` | vms | token |
+| `hetzner-robot` | pcs | user, password |
+| `aws-route53` | domains, hosts | access_key_id, secret_access_key, region |
+| `xcp-ng` | vms, pcs | url, user, password |
+
+> **Nota**: `xcp-ng` soporta múltiples instancias. Se pueden añadir varios hypervisors XCP-ng con nombres únicos (e.g., `xcp-ng:datacenter1`, `xcp-ng:prod`).
+
+### Servicios
+
+Los servicios son los tipos de recursos que puedes consultar:
+
+| Servicio | Descripción | Proveedores |
+|----------|-------------|-------------|
+| `domains` | Dominios/zonas DNS | cloudflare, aws-route53 |
+| `hosts` | Registros DNS | cloudflare, aws-route53 |
+| `vms` | Máquinas virtuales | hetzner-cloud, xcp-ng |
+| `pcs` | Servidores físicos | hetzner-robot, xcp-ng |
+
+### Clientes
+
+Un cliente es una configuración que agrupa proveedores y define qué proveedor usar para cada servicio.
+
+---
+
+## Variables de entorno
+
+| Variable | Descripción | Ejemplo |
+|----------|-------------|---------|
+| `KAXORRO_DEBUG` | Activa modo debug | `KAXORRO_DEBUG=1` |
+| `KAXORRO_CLIENT` | Cliente por defecto | `KAXORRO_CLIENT=acme` |
+| `KAXORRO_CONFIG` | Ruta al config | `KAXORRO_CONFIG=/path/to/config.yaml` |
+| `KAXORRO_CACHE_TTL` | TTL de caché (segundos) | `KAXORRO_CACHE_TTL=600` |
+| `NO_COLOR` | Desactiva colores | `NO_COLOR=1` |
 
 ```bash
-# Listar zonas DNS de un cliente
-clientdata cf-zones -c micliente
+# Ejemplos de uso
+KAXORRO_DEBUG=1 kaxorro acme domains
+KAXORRO_CLIENT=acme kaxorro domains
+```
 
-# Listar registros A y CNAME de un dominio
-clientdata cf-zone-data ejemplo.com -c micliente --type=a,cname
+---
 
-# Listar VMs en Hetzner
-clientdata hz-vms -c micliente
+## Comandos globales
 
-# Listar servidores dedicados
-clientdata hz-pcs -c micliente
+```bash
+# Listar clientes configurados
+kaxorro list
+
+# Crear nuevo cliente
+kaxorro new micliente
+
+# Listar proveedores disponibles
+kaxorro providers
+
+# Listar servicios disponibles
+kaxorro services
+
+# Verificar credenciales de todos los clientes
+kaxorro doctor
+
+# Gestionar aliases
+kaxorro alias a=acme       # Crear alias
+kaxorro alias              # Listar aliases
+kaxorro alias -d a         # Eliminar alias
+
+# Export/import configuración
+kaxorro export backup.yaml
+kaxorro export backup.yaml --encrypt
+kaxorro import backup.yaml
+kaxorro import backup.yaml --password
+kaxorro import backup.yaml --merge  # Combina con config existente
+```
+
+## Comandos de cliente
+
+```bash
+# Ver info del cliente
+kaxorro micliente info
+
+# Eliminar cliente
+kaxorro micliente delete
+kaxorro micliente kill      # Alias de delete
+
+# Añadir proveedor (interactivo)
+kaxorro micliente add cloudflare
+
+# Quitar proveedor
+kaxorro micliente rm cloudflare
+```
+
+## Vincular servicios
+
+```bash
+# Usar cloudflare para domains
+kaxorro micliente use domains cloudflare
+
+# Añadir otro proveedor al servicio
+kaxorro micliente use domains +aws-route53
+
+# Dejar de usar un servicio
+kaxorro micliente forget domains
+```
+
+## Consultar servicios
+
+```bash
+# Listar dominios
+kaxorro micliente domains
+
+# Listar registros DNS de un dominio
+kaxorro micliente hosts ejemplo.com
+
+# Listar VMs
+kaxorro micliente vms
+
+# Listar servidores físicos
+kaxorro micliente pcs
 ```
 
 ### Opciones de salida
 
 ```bash
-# Verbose (por defecto) - tabla con todos los campos
-clientdata cf-zones -c micliente
+# Por defecto: columnas típicas
+kaxorro micliente domains
 
-# Simple (-s) - solo el campo más relevante
-clientdata cf-zones -c micliente -s
+# Todas las columnas
+kaxorro micliente domains --full
+
+# Solo el campo más típico
+kaxorro micliente domains --simple
+kaxorro micliente domains -s
 
 # Formato personalizado
-clientdata cf-zones -c micliente --format=name,status
+kaxorro micliente domains --format=name,status
 
 # JSON (forzado)
-clientdata cf-zones -c micliente --json
+kaxorro micliente domains --json
 
-# JSON (automático cuando se pipea)
-clientdata cf-zones -c micliente | jq '.[].name'
+# Sin colores (útil en CI/scripts)
+kaxorro micliente domains --no-color
 ```
 
-### Variable de entorno
-
-Puedes evitar repetir `--client` configurando:
+### Filtros y búsqueda
 
 ```bash
-export CLIENTDATA_CLIENT=micliente
-clientdata cf-zones  # usa micliente automáticamente
+# Filtrar por campo (operadores: =, !=, >, <, ~regex, ^starts, $ends, *contains)
+kaxorro acme domains --filter "status=active"
+kaxorro acme vms --filter "status=running"
+kaxorro acme hosts example.com --filter "type=A"
+kaxorro acme vms --filter "name^web"        # Empieza con "web"
+kaxorro acme domains --filter "name$com"    # Termina con "com"
+kaxorro acme vms --filter "name*prod"       # Contiene "prod"
+kaxorro acme hosts example.com --filter "name~^api\." # Regex
+
+# Múltiples filtros (AND)
+kaxorro acme vms --filter "status=running" --filter "type=cx21"
+
+# Buscar en todos los campos (grep)
+kaxorro acme domains --grep "example"
+kaxorro acme vms --grep "web"
+kaxorro acme hosts example.com --grep "192.168"
+
+# Combinar filtros y grep
+kaxorro acme vms --filter "status=running" --grep "prod"
+```
+
+### Caché
+
+Los resultados se cachean por defecto (TTL: 300 segundos).
+
+```bash
+# Usar caché (comportamiento por defecto)
+kaxorro acme domains
+
+# Forzar refresh (ignorar caché)
+kaxorro acme domains --refresh
+kaxorro acme domains -r
+
+# Cambiar TTL de caché
+kaxorro acme domains --cache-ttl 600
+
+# Sin caché (TTL=0)
+kaxorro acme domains --cache-ttl 0
+```
+
+### Watch mode
+
+Refresca automáticamente cada N segundos:
+
+```bash
+# Refrescar cada 5 segundos
+kaxorro acme vms --watch 5
+
+# Combinar con filtros
+kaxorro acme vms --watch 10 --filter "status=running"
+```
+
+### Debug
+
+```bash
+# Activar debug (muestra requests HTTP)
+kaxorro acme domains --debug
+
+# Debug con log a archivo (~/.kaxorro/debug.log)
+kaxorro acme domains --debug --debug-file
+
+# Via variable de entorno
+KAXORRO_DEBUG=1 kaxorro acme domains
+```
+
+---
+
+## Comando doctor
+
+Verifica las credenciales de todos los clientes y proveedores:
+
+```bash
+kaxorro doctor
+```
+
+Ejemplo de salida:
+```
+╭─────────────────────────────────────────────────────────────────────────────╮
+│                          Credential Health Check                            │
+╰─────────────────────────────────────────────────────────────────────────────╯
+
+Client: acme
+  ✓ cloudflare        OK
+  ✓ hetzner-cloud     OK
+  ✓ hetzner-robot     OK
+
+Client: other
+  ✓ cloudflare        OK
+  ✗ aws-route53       InvalidClientTokenId: The security token is invalid
+
+Summary: 4/5 providers OK
+```
+
+---
+
+## Aliases
+
+Crea atajos para nombres de clientes largos:
+
+```bash
+# Crear alias
+kaxorro alias a=acme
+kaxorro alias h=hetzner-client
+
+# Usar alias
+kaxorro a domains
+kaxorro h vms
+
+# Listar aliases
+kaxorro alias
+
+# Eliminar alias
+kaxorro alias -d a
+```
+
+---
+
+## Export/Import
+
+### Export
+
+```bash
+# Exportar a YAML
+kaxorro export config-backup.yaml
+
+# Exportar a JSON
+kaxorro export config-backup.json --format json
+
+# Exportar con encriptación (requiere cryptography)
+kaxorro export config-backup.yaml --encrypt
+# Te pedirá una contraseña
+```
+
+### Import
+
+```bash
+# Importar (reemplaza config existente)
+kaxorro import config-backup.yaml
+
+# Importar archivo encriptado
+kaxorro import config-backup.yaml --password
+# Te pedirá la contraseña
+
+# Importar y combinar con config existente
+kaxorro import config-backup.yaml --merge
+```
+
+---
+
+## Flujo de trabajo típico
+
+```bash
+# 1. Crear cliente
+kaxorro new acme
+
+# 2. Añadir proveedores (te pedirá credenciales)
+kaxorro acme add cloudflare
+kaxorro acme add hetzner-cloud
+kaxorro acme add hetzner-robot
+kaxorro acme add aws-route53
+
+# 3. Crear alias para acceso rápido
+kaxorro alias a=acme
+
+# 4. Consultar
+kaxorro a domains
+kaxorro a vms
+kaxorro a pcs
+
+# 5. Filtrar resultados
+kaxorro a vms --filter "status=running"
+kaxorro a domains --grep "example"
+
+# 6. Exportar DNS a JSON
+kaxorro a hosts ejemplo.com --json > dns-backup.json
+
+# 7. Backup de configuración
+kaxorro export backup.yaml --encrypt
 ```
 
 ---
@@ -100,20 +382,16 @@ clientdata cf-zones  # usa micliente automáticamente
 7. Click **Continue to summary** → **Create Token**
 8. **Copia el token** (solo se muestra una vez)
 
-El token tiene este formato: `xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
-
 ### Hetzner Cloud Token
 
 1. Ve a [Hetzner Cloud Console](https://console.hetzner.cloud)
 2. Selecciona tu proyecto
 3. En el menú lateral: **Security** → **API Tokens**
 4. Click **Generate API Token**
-5. Nombre: algo descriptivo (ej: "clientdata-readonly")
+5. Nombre: algo descriptivo (ej: "kaxorro-readonly")
 6. Permisos: **Read** es suficiente
 7. Click **Generate API Token**
 8. **Copia el token** (solo se muestra una vez)
-
-El token tiene este formato: `xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`
 
 ### Hetzner Robot (servidores dedicados)
 
@@ -128,58 +406,114 @@ El token tiene este formato: `xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 > **Nota**: El usuario de Robot es diferente al login de Hetzner. Es específico para la API.
 
+### AWS Route53
+
+1. Ve a [AWS IAM Console](https://console.aws.amazon.com/iam/)
+2. Crea un usuario IAM con la política `AmazonRoute53ReadOnlyAccess`
+3. Genera **Access Keys** (Access Key ID + Secret Access Key)
+4. Anota también la región (ej: `us-east-1`)
+
+> **Nota**: Requiere `boto3` instalado: `pip install boto3`
+
+### XCP-ng / Xen
+
+XCP-ng permite conectar a hypervisors Xen para listar VMs y hosts físicos.
+
+**Múltiples instancias**: A diferencia de otros proveedores, puedes añadir varios servidores XCP-ng con nombres únicos:
+
+```bash
+# Añadir el primero (te pedirá un nombre, por defecto xen#1)
+kaxorro acme add xcp-ng
+
+# Añadir más con nombres específicos
+kaxorro acme add xcp-ng:datacenter1
+kaxorro acme add xcp-ng:prod-cluster
+```
+
+**Credenciales necesarias**:
+1. **URL del host**: `https://192.168.1.100` o `https://xen.tudominio.local`
+2. **Usuario**: Por defecto `root`
+3. **Contraseña**: La contraseña del usuario
+
+> **Nota**: Los certificados autofirmados son aceptados automáticamente. Si tienes problemas SSL, prueba con `http://` en lugar de `https://`.
+
 ---
 
 ## Archivo de configuración
 
-El archivo `~/.clientdata.yaml` tiene esta estructura:
+El archivo `~/.kaxorro.yaml` tiene esta estructura:
 
 ```yaml
 clients:
-  # Nombre del cliente (usado con -c)
   acme:
-    cloudflare:
-      api_token: "tu_token_de_cloudflare"
-    hetzner:
-      cloud_token: "tu_token_de_hetzner_cloud"
-      robot_user: "#ws+12345"
-      robot_password: "tu_password_robot"
+    providers:
+      cloudflare:
+        api_token: "tu_token_de_cloudflare"
+      hetzner-cloud:
+        token: "tu_token_de_hetzner_cloud"
+      hetzner-robot:
+        user: "#ws+12345"
+        password: "tu_password_robot"
+      aws-route53:
+        access_key_id: "AKIAIOSFODNN7EXAMPLE"
+        secret_access_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+        region: "us-east-1"
+      # XCP-ng con múltiples instancias (nota el nombre después de :)
+      xcp-ng:datacenter1:
+        url: "https://192.168.1.100"
+        user: "root"
+        password: "tu_password"
+      xcp-ng:prod:
+        url: "https://xen-prod.local"
+        user: "root"
+        password: "otra_password"
+    use:
+      domains:
+        - cloudflare
+        - aws-route53
+      hosts:
+        - cloudflare
+        - aws-route53
+      vms:
+        - hetzner-cloud
+        - xcp-ng:datacenter1
+        - xcp-ng:prod
+      pcs:
+        - hetzner-robot
+        - xcp-ng:datacenter1
 
-  # Otro cliente solo con Cloudflare
   otro-cliente:
-    cloudflare:
-      api_token: "otro_token"
+    providers:
+      cloudflare:
+        api_token: "otro_token"
+    use:
+      domains:
+        - cloudflare
 
-  # Cliente solo con Hetzner Cloud
-  solo-hetzner:
-    hetzner:
-      cloud_token: "token_hcloud"
+# Aliases (atajos para clientes)
+aliases:
+  a: acme
+  o: otro-cliente
 ```
-
-Cada cliente puede tener:
-- Solo Cloudflare
-- Solo Hetzner Cloud
-- Solo Hetzner Robot
-- Cualquier combinación
 
 ---
 
-## Campos disponibles
+## Campos por servicio
 
-### cf-zones
+### domains
 
 | Campo | Descripción |
 |-------|-------------|
 | `id` | ID único de la zona |
 | `name` | Nombre del dominio |
 | `status` | Estado (active, pending, etc.) |
-| `paused` | Si está pausado |
 | `name_servers` | Nameservers asignados |
-| `created_on` | Fecha de creación |
+| `provider` | Proveedor de origen |
 
-**Simple (`-s`)**: `name`
+**Columnas por defecto**: name, status, provider
+**Simple (`-s`)**: name
 
-### cf-zone-data
+### hosts
 
 | Campo | Descripción |
 |-------|-------------|
@@ -187,93 +521,146 @@ Cada cliente puede tener:
 | `type` | Tipo (A, AAAA, CNAME, MX, TXT, etc.) |
 | `name` | Nombre completo del registro |
 | `content` | Valor/contenido |
-| `ttl` | TTL en segundos (1 = automático) |
-| `proxied` | Si pasa por proxy de Cloudflare |
-| `comment` | Comentario del registro |
+| `ttl` | TTL en segundos |
+| `proxied` | Si pasa por proxy (Cloudflare) |
+| `provider` | Proveedor de origen |
 
-**Simple (`-s`)**: `name`
+**Columnas por defecto**: type, name, content, ttl
+**Simple (`-s`)**: name
 
-### hz-vms
+### vms
 
 | Campo | Descripción |
 |-------|-------------|
 | `id` | ID numérico del servidor |
 | `name` | Nombre del servidor |
 | `status` | Estado (running, off, etc.) |
-| `server_type` | Tipo (cx11, cpx21, etc.) |
-| `datacenter` | Datacenter (fsn1-dc14, etc.) |
-| `ipv4` | IP pública v4 |
+| `type` | Tipo (cx11, cpx21, etc.) |
+| `datacenter` | Datacenter |
+| `ip` | IP pública v4 |
 | `ipv6` | IP pública v6 |
 | `image` | Imagen/SO instalado |
+| `provider` | Proveedor de origen |
 
-**Simple (`-s`)**: `name`
+**Columnas por defecto**: name, status, ip, type
+**Simple (`-s`)**: name
 
-### hz-pcs
+### pcs
 
 | Campo | Descripción |
 |-------|-------------|
-| `server_number` | Número único del servidor |
-| `server_name` | Nombre asignado |
-| `server_ip` | IP principal |
+| `id` | Número único del servidor |
+| `name` | Nombre asignado |
+| `ip` | IP principal |
 | `product` | Producto (EX42, AX41, etc.) |
-| `dc` | Datacenter |
+| `datacenter` | Datacenter |
 | `status` | Estado |
 | `paid_until` | Fecha hasta la que está pagado |
+| `provider` | Proveedor de origen |
 
-**Simple (`-s`)**: `server_ip`
+**Columnas por defecto**: name, ip, product, status
+**Simple (`-s`)**: ip
 
 ---
 
 ## Ejemplos prácticos
 
 ```bash
-# Listar todos los dominios de un cliente
-clientdata cf-zones -c acme -s
+# Listar todos los dominios
+kaxorro acme domains
 
-# Exportar registros DNS a JSON
-clientdata cf-zone-data ejemplo.com -c acme --json > dns-backup.json
+# Solo nombres de dominio
+kaxorro acme domains -s
 
-# Ver solo registros MX
-clientdata cf-zone-data ejemplo.com -c acme -t mx
+# Dominios activos solamente
+kaxorro acme domains --filter "status=active"
+
+# Buscar dominios que contengan "example"
+kaxorro acme domains --grep "example"
+
+# Exportar DNS a JSON
+kaxorro acme hosts ejemplo.com --json > dns-backup.json
+
+# Solo registros A
+kaxorro acme hosts ejemplo.com --filter "type=A"
 
 # IPs de todas las VMs
-clientdata hz-vms -c acme --format=name,ipv4
+kaxorro acme vms --format=name,ip
+
+# VMs en ejecución
+kaxorro acme vms --filter "status=running"
+
+# Monitorear VMs cada 10 segundos
+kaxorro acme vms --watch 10
 
 # Servidores que expiran pronto
-clientdata hz-pcs -c acme --format=server_name,paid_until
+kaxorro acme pcs --format=name,paid_until
 
-# Usar en scripts
-for domain in $(clientdata cf-zones -c acme -s); do
+# Usar en scripts (sin colores)
+kaxorro acme domains -s --no-color | while read domain; do
   echo "Procesando $domain..."
-  clientdata cf-zone-data "$domain" -c acme -t a --format=name,content
 done
+
+# Debug para troubleshooting
+kaxorro acme domains --debug
+
+# Forzar refresh ignorando caché
+kaxorro acme vms --refresh
 ```
+
+---
+
+## Directorios y archivos
+
+| Ruta | Descripción |
+|------|-------------|
+| `~/.kaxorro.yaml` | Configuración principal |
+| `~/.kaxorro/cache/` | Caché de resultados |
+| `~/.kaxorro/debug.log` | Log de debug (con `--debug-file`) |
 
 ---
 
 ## Solución de problemas
 
-### "Configuration file not found"
+### "No clients configured"
 
-Ejecuta `clientdata login` o crea `~/.clientdata.yaml` manualmente.
+Ejecuta `kaxorro new <nombre>` para crear un cliente.
 
 ### "Client 'X' not found"
 
-El cliente no existe en la configuración. Usa `clientdata clients` para ver los disponibles.
+El cliente no existe. Usa `kaxorro list` para ver los disponibles, o revisa si tienes un alias con `kaxorro alias`.
 
-### "Cloudflare authentication failed"
+### "No providers configured for service"
 
-- Verifica que el token es correcto
-- Comprueba que no ha expirado
-- Asegúrate de que tiene permisos Zone:Read y DNS:Read
+El cliente no tiene proveedores que soporten ese servicio. Usa `kaxorro <cliente> add <proveedor>`.
 
-### "Hetzner Cloud authentication failed"
+### "Authentication failed"
 
-- Verifica que el token es correcto
-- Comprueba que el token pertenece al proyecto correcto
+- Verifica que las credenciales son correctas
+- Comprueba que no han expirado
+- Asegúrate de que tienen los permisos necesarios
+- Usa `kaxorro doctor` para verificar todas las credenciales
 
-### "Hetzner Robot authentication failed"
+### "boto3 not installed" (AWS Route53)
 
-- Verifica usuario y contraseña
-- El usuario suele empezar con `#ws+`
-- Regenera la contraseña si es necesario
+Instala boto3: `pip install boto3`
+
+### "cryptography not installed" (export --encrypt)
+
+Instala cryptography: `pip install cryptography`
+
+---
+
+## Extensibilidad
+
+kaxorro está diseñado para añadir fácilmente nuevos proveedores. La arquitectura separa:
+
+- **Proveedores**: implementan la conexión a APIs específicas
+- **Servicios**: definen qué datos se pueden consultar
+- **Registry**: mapea proveedores a servicios
+
+Para añadir un nuevo proveedor (ej: OVH, Porkbun), solo hay que:
+
+1. Crear `src/kaxorro/providers/ovh.py` heredando de `BaseProvider`
+2. Registrar en `src/kaxorro/registry.py`
+3. Los servicios existentes funcionarán automáticamente
