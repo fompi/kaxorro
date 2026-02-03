@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from ..debug import debug_log
 from ..exceptions import APIError, AuthenticationError
-from .base import BaseProvider, DEFAULT_TIMEOUT, TEST_TIMEOUT
+from .base import BaseProvider
 
 
 class XCPngProvider(BaseProvider):
@@ -39,6 +39,10 @@ class XCPngProvider(BaseProvider):
         self._user = credentials.get("user", "root")
         self._password = credentials.get("password", "")
 
+        # SSL verification: disabled by default (XCP-ng typically uses self-signed certs)
+        # Set verify_ssl=true in credentials to enable verification
+        self._verify_ssl = credentials.get("verify_ssl", "").lower() in ("true", "1", "yes")
+
     def _connect(self) -> None:
         """Establish connection and authenticate."""
         if self._session:
@@ -46,10 +50,13 @@ class XCPngProvider(BaseProvider):
 
         debug_log(f"Connecting to XCP-ng at {self._url}")
 
-        # Create SSL context that allows self-signed certs (common in XCP-ng)
+        # Create SSL context
         context = ssl.create_default_context()
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
+        if not self._verify_ssl:
+            # Allow self-signed certs (common in XCP-ng installations)
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            debug_log("SSL verification disabled (self-signed certs allowed)")
 
         try:
             self._proxy = xmlrpc.client.ServerProxy(
@@ -248,7 +255,8 @@ class XCPngProvider(BaseProvider):
                     "product": product,
                     "datacenter": f"{cpu_count} CPU / {memory_gb}GB",
                     "status": status,
-                    "paid_until": cpu_model,  # Reuse field for CPU info
+                    "cpu_info": cpu_model,
+                    "paid_until": "",  # Not applicable for XCP-ng hosts
                     "provider": self._get_provider_id(),
                 })
 

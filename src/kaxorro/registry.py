@@ -1,14 +1,52 @@
-"""Provider and service registry."""
+"""Provider and service registry.
 
-from typing import Dict, List, Any
+This module defines the central registry of supported providers and
+services. It serves as the source of truth for what providers exist,
+what services they support, what credentials they need, and how to
+display service data.
+
+The registry is used throughout kaxorro to:
+- Validate provider names and credentials
+- Determine which providers support which services
+- Get display configuration for output formatting
+- Provide help text and URLs for credential setup
+
+Provider Structure:
+    Each provider entry contains:
+    - ``name``: Human-readable provider name
+    - ``services``: List of services it supports (domains, hosts, vms, pcs)
+    - ``credentials``: List of required credential field names
+    - ``credential_prompts``: Human-readable prompts for each credential
+    - ``help_url``: URL where credentials can be obtained
+    - ``help_text``: Brief instructions for getting credentials
+    - ``multi_instance``: (optional) If True, allows named instances
+    - ``instance_prefix``: (optional) Prefix for auto-naming instances
+
+Service Structure:
+    Each service entry contains:
+    - ``name``: Human-readable service name
+    - ``description``: Brief description of the service
+    - ``default_columns``: Columns shown in normal output
+    - ``all_columns``: All available columns for --full output
+    - ``simple_field``: Field used for --simple output
+
+Multi-Instance Providers:
+    Some providers (like xcp-ng) support multiple named instances.
+    This allows connecting to multiple servers of the same type.
+    Provider IDs for instances use the format: ``base-id:instance-name``
+    Example: ``xcp-ng:production``, ``xcp-ng:staging``
+
+Example:
+    >>> from kaxorro.registry import get_provider, providers_for_service
+    >>> get_provider("cloudflare")
+    {'name': 'Cloudflare', 'services': ['domains', 'hosts'], ...}
+    >>> providers_for_service("domains")
+    ['cloudflare', 'aws-route53']
+"""
+
+from typing import Any, Dict, List
 
 # Provider definitions
-# Each provider specifies:
-#   - services: what services it can provide
-#   - credentials: what credentials are needed
-#   - credential_prompts: human-readable prompts for each credential
-#   - help_url: where to get the credentials
-
 PROVIDERS: Dict[str, Dict[str, Any]] = {
     "cloudflare": {
         "name": "Cloudflare",
@@ -64,32 +102,20 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         },
         "help_url": "https://xcp-ng.org/docs/api.html",
         "help_text": "Connect to XCP-ng/Xen via XAPI. Self-signed certs are allowed.",
-        "multi_instance": True,  # Can have multiple instances with names
-        "instance_prefix": "xen",  # Default prefix for auto-naming (xen#1, xen#2, etc.)
+        "multi_instance": True,
+        "instance_prefix": "xen",
     },
-    # Future providers:
-    # "ovh": {
-    #     "name": "OVH",
-    #     "services": ["domains", "hosts", "vms", "pcs"],
-    #     "credentials": ["app_key", "app_secret", "consumer_key"],
-    #     ...
-    # },
-    # "porkbun": {
-    #     "name": "Porkbun",
-    #     "services": ["domains", "hosts"],
-    #     "credentials": ["api_key", "secret_key"],
-    #     ...
-    # },
 }
+"""Registry of supported cloud providers.
+
+Each provider is keyed by its ID and contains configuration for:
+- Supported services
+- Required credentials
+- Help text for obtaining credentials
+- Multi-instance support (if applicable)
+"""
 
 # Service definitions
-# Each service specifies:
-#   - name: human-readable name
-#   - description: what it does
-#   - default_columns: columns shown by default
-#   - all_columns: all available columns
-#   - simple_field: field used for --simple output
-
 SERVICES: Dict[str, Dict[str, Any]] = {
     "domains": {
         "name": "Domains",
@@ -116,14 +142,38 @@ SERVICES: Dict[str, Dict[str, Any]] = {
         "name": "Physical Servers",
         "description": "Dedicated / bare metal servers",
         "default_columns": ["name", "ip", "product", "datacenter", "status"],
-        "all_columns": ["id", "name", "ip", "product", "datacenter", "status", "paid_until", "provider"],
+        "all_columns": ["id", "name", "ip", "product", "datacenter", "status", "paid_until", "cpu_info", "provider"],
         "simple_field": "ip",
     },
 }
+"""Registry of supported service types.
+
+Each service is keyed by its ID and contains:
+- Display name and description
+- Column configuration for output formatting
+- Default field for simple output mode
+"""
 
 
 def get_provider(name: str) -> Dict[str, Any]:
-    """Get provider definition by name."""
+    """Get provider definition by ID.
+
+    Args:
+        name: Provider ID (e.g., "cloudflare", "hetzner-cloud").
+
+    Returns:
+        Provider configuration dictionary.
+
+    Raises:
+        KeyError: If provider ID is not registered.
+
+    Example:
+        >>> provider = get_provider("cloudflare")
+        >>> provider["name"]
+        'Cloudflare'
+        >>> provider["credentials"]
+        ['api_token']
+    """
     if name not in PROVIDERS:
         available = ", ".join(PROVIDERS.keys())
         raise KeyError(f"Unknown provider: {name}. Available: {available}")
@@ -131,7 +181,22 @@ def get_provider(name: str) -> Dict[str, Any]:
 
 
 def get_service(name: str) -> Dict[str, Any]:
-    """Get service definition by name."""
+    """Get service definition by ID.
+
+    Args:
+        name: Service ID (domains, hosts, vms, pcs).
+
+    Returns:
+        Service configuration dictionary.
+
+    Raises:
+        KeyError: If service ID is not registered.
+
+    Example:
+        >>> service = get_service("domains")
+        >>> service["default_columns"]
+        ['name', 'status', 'provider']
+    """
     if name not in SERVICES:
         available = ", ".join(SERVICES.keys())
         raise KeyError(f"Unknown service: {name}. Available: {available}")
@@ -139,7 +204,20 @@ def get_service(name: str) -> Dict[str, Any]:
 
 
 def providers_for_service(service: str) -> List[str]:
-    """Get list of providers that offer a service."""
+    """Get list of providers that support a given service.
+
+    Args:
+        service: Service ID (domains, hosts, vms, pcs).
+
+    Returns:
+        List of provider IDs that support this service.
+
+    Example:
+        >>> providers_for_service("domains")
+        ['cloudflare', 'aws-route53']
+        >>> providers_for_service("vms")
+        ['hetzner-cloud', 'xcp-ng']
+    """
     return [
         name for name, info in PROVIDERS.items()
         if service in info["services"]
@@ -147,12 +225,35 @@ def providers_for_service(service: str) -> List[str]:
 
 
 def services_for_provider(provider: str) -> List[str]:
-    """Get list of services a provider offers."""
+    """Get list of services a provider supports.
+
+    Args:
+        provider: Provider ID.
+
+    Returns:
+        List of service IDs the provider supports.
+        Empty list if provider is not registered.
+
+    Example:
+        >>> services_for_provider("cloudflare")
+        ['domains', 'hosts']
+        >>> services_for_provider("xcp-ng")
+        ['vms', 'pcs']
+    """
     return PROVIDERS.get(provider, {}).get("services", [])
 
 
 def list_providers() -> List[Dict[str, Any]]:
-    """List all providers with their info."""
+    """List all registered providers with their configuration.
+
+    Returns:
+        List of provider dictionaries, each including an "id" key.
+
+    Example:
+        >>> providers = list_providers()
+        >>> providers[0]["id"]
+        'cloudflare'
+    """
     return [
         {"id": name, **info}
         for name, info in PROVIDERS.items()
@@ -160,7 +261,19 @@ def list_providers() -> List[Dict[str, Any]]:
 
 
 def list_services() -> List[Dict[str, Any]]:
-    """List all services with their info."""
+    """List all registered services with supporting providers.
+
+    Returns:
+        List of service dictionaries with id, name, description,
+        and list of supporting providers.
+
+    Example:
+        >>> services = list_services()
+        >>> services[0]["id"]
+        'domains'
+        >>> "cloudflare" in services[0]["providers"]
+        True
+    """
     result = []
     for name, info in SERVICES.items():
         providers = providers_for_service(name)
@@ -174,33 +287,85 @@ def list_services() -> List[Dict[str, Any]]:
 
 
 def is_multi_instance(provider_id: str) -> bool:
-    """Check if a provider supports multiple instances."""
-    # Handle both base id and instance id (e.g., "xcp-ng" or "xcp-ng:myserver")
+    """Check if a provider supports multiple named instances.
+
+    Some providers (like xcp-ng) can be configured multiple times
+    with different names to connect to different servers.
+
+    Args:
+        provider_id: Full or base provider ID.
+
+    Returns:
+        True if provider supports multiple instances.
+
+    Example:
+        >>> is_multi_instance("xcp-ng")
+        True
+        >>> is_multi_instance("xcp-ng:myserver")
+        True
+        >>> is_multi_instance("cloudflare")
+        False
+    """
     base_id = provider_id.split(":")[0]
     return PROVIDERS.get(base_id, {}).get("multi_instance", False)
 
 
 def get_base_provider_id(provider_id: str) -> str:
-    """Get base provider ID from potentially named instance.
+    """Extract base provider ID from a potentially named instance.
 
-    e.g., "xcp-ng:myserver" -> "xcp-ng"
-         "cloudflare" -> "cloudflare"
+    For multi-instance providers, the ID may include an instance name
+    after a colon. This function extracts just the base provider ID.
+
+    Args:
+        provider_id: Full provider ID (may include instance name).
+
+    Returns:
+        Base provider ID without instance name.
+
+    Example:
+        >>> get_base_provider_id("xcp-ng:myserver")
+        'xcp-ng'
+        >>> get_base_provider_id("cloudflare")
+        'cloudflare'
     """
     return provider_id.split(":")[0]
 
 
 def get_instance_name(provider_id: str) -> str:
-    """Get instance name from provider ID.
+    """Extract instance name from a multi-instance provider ID.
 
-    e.g., "xcp-ng:myserver" -> "myserver"
-         "cloudflare" -> ""
+    Args:
+        provider_id: Full provider ID (may include instance name).
+
+    Returns:
+        Instance name, or empty string if not a named instance.
+
+    Example:
+        >>> get_instance_name("xcp-ng:production")
+        'production'
+        >>> get_instance_name("cloudflare")
+        ''
     """
     parts = provider_id.split(":", 1)
     return parts[1] if len(parts) > 1 else ""
 
 
 def make_provider_id(base_id: str, instance_name: str = "") -> str:
-    """Create full provider ID from base and instance name."""
+    """Create a full provider ID from base ID and instance name.
+
+    Args:
+        base_id: Base provider ID (e.g., "xcp-ng").
+        instance_name: Optional instance name.
+
+    Returns:
+        Full provider ID (e.g., "xcp-ng:production" or just "cloudflare").
+
+    Example:
+        >>> make_provider_id("xcp-ng", "production")
+        'xcp-ng:production'
+        >>> make_provider_id("cloudflare")
+        'cloudflare'
+    """
     if instance_name:
         return f"{base_id}:{instance_name}"
     return base_id

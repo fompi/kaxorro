@@ -24,6 +24,7 @@ wheels/
 venv/
 ENV/
 .venv/
+.env/
 
 # IDE
 .idea/
@@ -38,3 +39,21 @@ Thumbs.db
 
 # Config with secrets
 .clientdata.yaml
+.kaxorro.yaml
+kaxorro.yaml
+*.local.yaml
+
+# Testing
+.coverage
+htmlcov/
+coverage.xml
+.pytest_cache/
+
+# Type checking
+.mypy_cache/
+
+# Linting
+.ruff_cache/
+
+# Documentation
+site/

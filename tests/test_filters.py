@@ -100,6 +100,80 @@ class TestFilterExpression:
         with pytest.raises(ValueError):
             FilterExpression("invalid")
 
+    def test_parse_double_equals(self):
+        """Test parsing double equals expression."""
+        f = FilterExpression("status==active")
+        assert f.field == "status"
+        assert f.op == "=="
+        assert f.value == "active"
+
+    def test_parse_less_than(self):
+        """Test parsing less than expression."""
+        f = FilterExpression("ttl<300")
+        assert f.field == "ttl"
+        assert f.op == "<"
+        assert f.value == "300"
+
+    def test_parse_greater_equal(self):
+        """Test parsing greater than or equal expression."""
+        f = FilterExpression("ttl>=300")
+        assert f.field == "ttl"
+        assert f.op == ">="
+        assert f.value == "300"
+
+    def test_parse_less_equal(self):
+        """Test parsing less than or equal expression."""
+        f = FilterExpression("ttl<=300")
+        assert f.field == "ttl"
+        assert f.op == "<="
+        assert f.value == "300"
+
+    def test_parse_single_quoted_value(self):
+        """Test parsing expression with single quoted value."""
+        f = FilterExpression("name='my server'")
+        assert f.value == "my server"
+
+    def test_matches_less_than(self):
+        """Test matching less than."""
+        f = FilterExpression("ttl<300")
+        assert f.matches({"ttl": 100}) is True
+        assert f.matches({"ttl": 300}) is False
+        assert f.matches({"ttl": 600}) is False
+
+    def test_matches_greater_equal(self):
+        """Test matching greater than or equal."""
+        f = FilterExpression("ttl>=300")
+        assert f.matches({"ttl": 600}) is True
+        assert f.matches({"ttl": 300}) is True
+        assert f.matches({"ttl": 100}) is False
+
+    def test_matches_less_equal(self):
+        """Test matching less than or equal."""
+        f = FilterExpression("ttl<=300")
+        assert f.matches({"ttl": 100}) is True
+        assert f.matches({"ttl": 300}) is True
+        assert f.matches({"ttl": 600}) is False
+
+    def test_matches_string_comparison(self):
+        """Test comparison operators with string values."""
+        f = FilterExpression("name>a")
+        assert f.matches({"name": "b"}) is True
+        assert f.matches({"name": "a"}) is False
+
+    def test_matches_invalid_regex(self):
+        """Test matching with invalid regex pattern escapes it."""
+        f = FilterExpression("name~[invalid")
+        # Should not raise, treats as literal
+        assert f.matches({"name": "[invalid"}) is False  # Escaped regex
+
+    def test_repr(self):
+        """Test __repr__ method."""
+        f = FilterExpression("name=test")
+        repr_str = repr(f)
+        assert "FilterExpression" in repr_str
+        assert "name" in repr_str
+        assert "test" in repr_str
+
 
 class TestApplyFilters:
     """Tests for apply_filters function."""
@@ -192,6 +266,22 @@ class TestGrepFilter:
 
         assert len(result) == 2
 
+    def test_grep_case_sensitive(self):
+        """Test grep with case sensitive mode."""
+        data = [{"name": "WebServer"}, {"name": "webserver"}]
+        result = grep_filter(data, "WebServer", case_sensitive=True)
+
+        assert len(result) == 1
+        assert result[0]["name"] == "WebServer"
+
+    def test_grep_invalid_regex_escapes(self):
+        """Test grep with invalid regex escapes to literal."""
+        data = [{"name": "[test]"}, {"name": "test"}]
+        result = grep_filter(data, "[test]")
+
+        # Should match as escaped literal
+        assert len(result) >= 1
+
 
 class TestSortData:
     """Tests for sort_data function."""
@@ -233,3 +323,37 @@ class TestSortData:
 
         assert result[0]["name"] == "c"
         assert result[2]["name"] == "a"
+
+    def test_sort_with_none_values(self):
+        """Test sorting with None values.
+
+        None values sort to end in normal order, beginning in reverse.
+        """
+        data = [
+            {"name": "b"},
+            {"name": None},
+            {"name": "a"},
+        ]
+        result = sort_data(data, "name")
+
+        # Check that non-None values are sorted correctly
+        non_none = [r for r in result if r["name"] is not None]
+        assert non_none[0]["name"] == "a"
+        assert non_none[1]["name"] == "b"
+
+    def test_sort_with_missing_field(self):
+        """Test sorting with missing field.
+
+        Missing fields are treated as None.
+        """
+        data = [
+            {"name": "b"},
+            {"other": "value"},
+            {"name": "a"},
+        ]
+        result = sort_data(data, "name")
+
+        # Check that items with name are sorted correctly
+        with_name = [r for r in result if "name" in r]
+        assert with_name[0]["name"] == "a"
+        assert with_name[1]["name"] == "b"

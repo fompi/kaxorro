@@ -13,7 +13,7 @@ from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
 from .cache import get_cache, init_cache
-from .config import Config, get_env_config
+from .config import Config, get_env_config, get_confirm_mode
 from .debug import enable_debug, mask_secrets
 from .exceptions import KaxorroError, InvalidFieldError
 from .export import export_config, import_config, is_encrypted
@@ -36,8 +36,9 @@ from .services import query_service
 app = typer.Typer(
     name="kaxorro",
     help="Multi-provider infrastructure query tool.",
-    no_args_is_help=True,
+    no_args_is_help=False,
     invoke_without_command=True,
+    add_completion=False,
 )
 
 console = Console()
@@ -81,15 +82,34 @@ def handle_error(e: Exception) -> None:
     raise typer.Exit(1)
 
 
-def get_output_handler(service: str, format: Optional[str], simple: bool, full: bool, json: bool) -> OutputHandler:
-    """Create output handler for a service."""
+def get_output_handler(
+    service: str,
+    format_fields: Optional[str],
+    single: bool,
+    single_field: Optional[str],
+    full: bool,
+    output_format: str,
+    text_delimiter: str = "\t",
+) -> OutputHandler:
+    """Create output handler for a service.
+
+    Args:
+        service: Service name (domains, vms, etc.)
+        format_fields: Comma-separated field names for custom columns
+        single: Whether --single/-1 was specified
+        single_field: Optional field name for single output
+        full: Whether --full was specified
+        output_format: Output format (pretty, json, text, no-ansi)
+        text_delimiter: Delimiter for text output mode
+    """
     svc = get_service(service)
     return OutputHandler(
-        format_fields=format,
-        simple=simple,
+        format_fields=format_fields,
+        single=single,
+        single_field=single_field or svc["simple_field"],
         full=full,
-        force_json=json,
-        default_simple_field=svc["simple_field"],
+        output_format=output_format,
+        text_delimiter=text_delimiter,
         default_columns=svc["default_columns"],
         all_columns=svc["all_columns"],
     )
@@ -100,7 +120,9 @@ def get_output_handler(service: str, format: Optional[str], simple: bool, full: 
 # =============================================================================
 
 @app.command("list")
-def cmd_list(config_path: Optional[Path] = None) -> None:
+def cmd_list(
+    config_path: Optional[Path] = typer.Option(None, "--config-path", help="Config file path"),
+) -> None:
     """List all configured clients."""
     try:
         config = Config(config_path=config_path)
@@ -108,7 +130,7 @@ def cmd_list(config_path: Optional[Path] = None) -> None:
         aliases = config.list_aliases()
 
         if not clients:
-            print_info("No clients configured. Use 'kaxorro new <name>' to create one.")
+            print_info("No clients configured. Use 'kaxorro enroll <name>' to create one.")
             return
 
         for c in clients:
@@ -123,12 +145,12 @@ def cmd_list(config_path: Optional[Path] = None) -> None:
         handle_error(e)
 
 
-@app.command("new")
-def cmd_new(
+@app.command("enroll")
+def cmd_enroll(
     name: Optional[str] = typer.Argument(None, help="Client name to create"),
-    config_path: Optional[Path] = None,
+    config_path: Optional[Path] = typer.Option(None, "--config-path", help="Config file path"),
 ) -> None:
-    """Create and configure a new client."""
+    """Create and configure a new client (enroll a client)."""
     try:
         config = Config(config_path=config_path)
 
@@ -205,7 +227,7 @@ def cmd_services() -> None:
 @app.command("doctor")
 def cmd_doctor(
     client_name: Optional[str] = typer.Argument(None, help="Client to check (all if omitted)"),
-    config_path: Optional[Path] = None,
+    config_path: Optional[Path] = typer.Option(None, "--config-path", help="Config file path"),
 ) -> None:
     """Validate all configured credentials."""
     try:
@@ -274,7 +296,7 @@ def cmd_doctor(
 def cmd_export(
     output: Optional[Path] = typer.Argument(None, help="Output file path"),
     password: Optional[str] = typer.Option(None, "--password", "-p", help="Encryption password"),
-    config_path: Optional[Path] = None,
+    config_path: Optional[Path] = typer.Option(None, "--config-path", help="Config file path"),
 ) -> None:
     """Export configuration to file."""
     try:
@@ -305,7 +327,7 @@ def cmd_export(
 def cmd_import(
     input_file: Optional[Path] = typer.Argument(None, help="Input file path"),
     password: Optional[str] = typer.Option(None, "--password", "-p", help="Decryption password"),
-    config_path: Optional[Path] = None,
+    config_path: Optional[Path] = typer.Option(None, "--config-path", help="Config file path"),
     merge: bool = typer.Option(False, "--merge", "-m", help="Merge with existing config"),
 ) -> None:
     """Import configuration from file."""
@@ -350,37 +372,87 @@ def cmd_import(
         handle_error(e)
 
 
-@app.command("alias")
-def cmd_alias(
-    alias_spec: Optional[str] = typer.Argument(None, help="Alias spec: 'a=client' to set, 'a' to remove"),
-    config_path: Optional[Path] = None,
+def _should_confirm(yes: bool, force: bool) -> bool:
+    """Determine if confirmation is needed based on flags and env.
+
+    Args:
+        yes: --yes flag (always confirm without asking)
+        force: --force flag (skip confirmation)
+
+    Returns:
+        True if we should ask for confirmation, False otherwise
+    """
+    # Explicit flags take precedence
+    if force:
+        return False
+    if yes:
+        return False
+
+    # Check environment variable
+    mode = get_confirm_mode()
+    if mode == "always":
+        return True
+    elif mode == "never":
+        return False
+    else:  # "ask" (default)
+        return True
+
+
+@app.command("cancel")
+def cmd_cancel(
+    client_name: Optional[str] = typer.Argument(None, help="Client name to cancel"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Confirm cancellation without prompting"),
+    force: bool = typer.Option(False, "--force", "-f", help="Force cancellation without any confirmation"),
+    config_path: Optional[Path] = typer.Option(None, "--config-path", help="Config file path"),
 ) -> None:
-    """Manage client aliases. Use 'alias a=acme' to set, 'alias a' to remove."""
+    """Cancel (remove) a client and all its configuration.
+
+    By default, asks for confirmation before cancelling.
+
+    Confirmation behavior can be controlled via:
+      - --yes/-y: Confirm without prompting (still shows what will be removed)
+      - --force/-f: Skip all confirmation
+      - KAXORRO_CONFIRM env var: 'always', 'never', or 'ask' (default)
+
+    Examples:
+        kaxorro cancel              # Asks for client name interactively
+        kaxorro cancel acme         # Asks for confirmation
+        kaxorro cancel acme --yes   # Cancels without asking
+        kaxorro cancel acme --force # Force cancel, no questions
+    """
     try:
         config = Config(config_path=config_path)
 
-        if not alias_spec:
-            # List aliases
-            aliases = config.list_aliases()
-            if not aliases:
-                print_info("No aliases configured. Use 'kaxorro alias a=clientname' to create one.")
-                return
-            for alias, target in aliases.items():
-                console.print(f"  {alias} → {target}")
-            return
+        # If no client name provided, ask interactively
+        if not client_name:
+            client_name = Prompt.ask("[bold]Client name to cancel[/bold]")
 
-        if "=" in alias_spec:
-            # Set alias
-            parts = alias_spec.split("=", 1)
-            alias_name = parts[0].strip()
-            target = parts[1].strip()
-            config.set_alias(alias_name, target)
-            print_success(f"Alias '{alias_name}' → '{target}'")
-        else:
-            # Remove alias
-            config.remove_alias(alias_spec)
-            print_success(f"Removed alias '{alias_spec}'")
+        # Resolve alias
+        resolved_name = config.resolve_alias(client_name)
 
+        # Check if client exists
+        if not config.client_exists(resolved_name):
+            print_error(f"Client '{resolved_name}' not found. Use 'kaxorro list' to see clients.")
+            raise typer.Exit(1)
+
+        # Get client info for display
+        info = config.get_client_info(resolved_name)
+        providers_count = len(info.get("providers", {}))
+
+        # Determine if we need confirmation
+        if _should_confirm(yes, force):
+            console.print(f"\n[yellow]About to cancel client '[bold]{resolved_name}[/bold]'[/yellow]")
+            console.print(f"  Providers configured: {providers_count}")
+
+            if not Confirm.ask("[red]Are you sure you want to cancel this client?[/red]", default=False):
+                print_info("Cancelled")
+                raise typer.Exit(0)
+
+        config.delete_client(resolved_name)
+        print_success(f"Cancelled client '{resolved_name}'")
+
+    except typer.Exit:
+        raise
     except Exception as e:
         handle_error(e)
 
@@ -473,8 +545,347 @@ def _add_provider_interactive(config: Config, client: str, provider_spec: str) -
 
 
 # =============================================================================
+# HELP FUNCTIONS
+# =============================================================================
+
+def _show_simple_usage() -> None:
+    """Show simple usage when no arguments provided."""
+    console.print("[bold]kaxorro[/bold] - Multi-provider infrastructure query tool\n")
+    console.print("Usage: kaxorro [OPTIONS] COMMAND [ARGS]...\n")
+    console.print("Run [cyan]kaxorro help[/cyan] for full help")
+    console.print("Run [cyan]kaxorro help <command>[/cyan] for command-specific help")
+
+
+def _show_help(command: Optional[str] = None) -> None:
+    """Show help - full help or command-specific help."""
+    if command is None:
+        # Full help
+        _show_full_help()
+    else:
+        # Command-specific help
+        _show_command_help(command)
+
+
+def _show_full_help() -> None:
+    """Show full structured help."""
+    console.print("[bold cyan]kaxorro[/bold cyan] - Multi-provider infrastructure query tool\n")
+
+    console.print("[bold]GLOBAL COMMANDS[/bold]")
+    console.print("  [cyan]list[/cyan], [cyan]ls[/cyan]              List all clients")
+    console.print("  [cyan]enroll[/cyan] [name]        Create/enroll a new client")
+    console.print("  [cyan]cancel[/cyan] [name]        Cancel (remove) a client")
+    console.print("  [cyan]providers[/cyan]            List available providers")
+    console.print("  [cyan]services[/cyan]             List available services")
+    console.print("  [cyan]doctor[/cyan] [client]      Validate credentials")
+    console.print("  [cyan]export[/cyan] <file>        Export configuration")
+    console.print("  [cyan]import[/cyan] <file>        Import configuration")
+    console.print()
+
+    console.print("[bold]INVENTORY QUERIES (global)[/bold]")
+    console.print("  [cyan]vms[/cyan]                  List VMs from ALL clients")
+    console.print("  [cyan]hosts[/cyan]                List hosts from ALL clients")
+    console.print("  [cyan]domains[/cyan]              List domains from ALL clients")
+    console.print("  [cyan]pcs[/cyan]                  List physical servers from ALL clients")
+    console.print()
+
+    console.print("[bold]CLIENT COMMANDS[/bold]")
+    console.print("  [cyan]<client>[/cyan]              Show client info")
+    console.print("  [cyan]<client> vms[/cyan]          List VMs for this client")
+    console.print("  [cyan]<client> domains[/cyan]      List domains for this client")
+    console.print("  [cyan]<client> add[/cyan] <prov>   Add provider to client")
+    console.print("  [cyan]<client> rm[/cyan] <prov>    Remove provider from client")
+    console.print("  [cyan]<client> use[/cyan] <svc> <prov>  Bind service to provider")
+    console.print("  [cyan]<client> forget[/cyan] <svc>      Remove binding")
+    console.print()
+
+    console.print("[bold]FLEXIBLE SYNTAX[/bold]")
+    console.print("  Commands and client names can appear in any order:")
+    console.print("  [dim]kaxorro acme vms[/dim]  =  [dim]kaxorro vms acme[/dim]  =  [dim]kaxorro list acme vms[/dim]")
+    console.print()
+
+    console.print("[bold]OUTPUT OPTIONS[/bold]")
+    console.print("  [cyan]-P[/cyan], [cyan]--pretty[/cyan]          Pretty formatted (default)")
+    console.print("  [cyan]-J[/cyan], [cyan]--json[/cyan]            JSON output")
+    console.print("  [cyan]-T[/cyan], [cyan]--clean-text[/cyan]      Text for parsing (tab-delimited)")
+    console.print("  [cyan]-A[/cyan], [cyan]--no-color[/cyan]        Pretty without ANSI colors")
+    console.print("  [cyan]-1[/cyan], [cyan]--single[/cyan][=field]  Single field output")
+    console.print("  [cyan]--format[/cyan] FIELDS       Custom columns")
+    console.print("  [cyan]--full[/cyan]                All columns")
+    console.print()
+
+    console.print("[bold]FILTER OPTIONS[/bold]")
+    console.print("  [cyan]-f[/cyan], [cyan]--filter[/cyan] EXPR     Filter results (e.g., status=active)")
+    console.print("  [cyan]-g[/cyan], [cyan]--grep[/cyan] PATTERN    Search in all fields")
+    console.print("  [cyan]-r[/cyan], [cyan]--refresh[/cyan]         Ignore cache")
+    console.print("  [cyan]-w[/cyan], [cyan]--watch[/cyan] N         Refresh every N seconds")
+    console.print()
+
+    console.print("Run [cyan]kaxorro help <command>[/cyan] for more details on a command.")
+
+
+COMMAND_HELP = {
+    "list": {
+        "name": "list / ls",
+        "description": "List all clients or show client information.",
+        "usage": [
+            "kaxorro list",
+            "kaxorro list <client>",
+            "kaxorro list providers",
+            "kaxorro list services",
+            "kaxorro list providers <client>",
+        ],
+        "examples": [
+            ("kaxorro list", "List all configured clients"),
+            ("kaxorro list acme", "Show info for client 'acme'"),
+            ("kaxorro list providers", "Show providers across all clients"),
+            ("kaxorro list providers acme", "Show providers for 'acme'"),
+        ],
+    },
+    "ls": {"alias": "list"},
+    "enroll": {
+        "name": "enroll",
+        "description": "Create and configure a new client.",
+        "usage": [
+            "kaxorro enroll",
+            "kaxorro enroll <name>",
+        ],
+        "examples": [
+            ("kaxorro enroll", "Interactive mode (prompts for name)"),
+            ("kaxorro enroll acme", "Create client named 'acme'"),
+        ],
+    },
+    "cancel": {
+        "name": "cancel",
+        "description": "Cancel (remove) a client and all its configuration.",
+        "usage": [
+            "kaxorro cancel <name>",
+            "kaxorro cancel <name> --yes",
+            "kaxorro cancel <name> --force",
+        ],
+        "options": [
+            ("-y, --yes", "Confirm without prompting"),
+            ("-f, --force", "Force removal without any confirmation"),
+        ],
+        "examples": [
+            ("kaxorro cancel acme", "Remove 'acme' (with confirmation)"),
+            ("kaxorro cancel acme -y", "Remove 'acme' without prompting"),
+        ],
+    },
+    "providers": {
+        "name": "providers",
+        "description": "List available providers and their services.",
+        "usage": ["kaxorro providers"],
+        "examples": [
+            ("kaxorro providers", "Show all available provider types"),
+        ],
+    },
+    "services": {
+        "name": "services",
+        "description": "List available services and their providers.",
+        "usage": ["kaxorro services"],
+        "examples": [
+            ("kaxorro services", "Show all available service types"),
+        ],
+    },
+    "vms": {
+        "name": "vms",
+        "description": "List virtual machines.",
+        "usage": [
+            "kaxorro vms",
+            "kaxorro <client> vms",
+            "kaxorro vms <client>",
+        ],
+        "options": [
+            ("-f, --filter EXPR", "Filter results (e.g., status=running)"),
+            ("-g, --grep PATTERN", "Search in all fields"),
+            ("-1, --single[=field]", "Single field output"),
+            ("--format FIELDS", "Custom columns"),
+            ("--full", "All columns"),
+        ],
+        "examples": [
+            ("kaxorro vms", "List VMs from ALL clients"),
+            ("kaxorro acme vms", "List VMs from 'acme' only"),
+            ("kaxorro vms -f status=running", "Only running VMs"),
+            ("kaxorro vms -1", "Only VM names"),
+        ],
+    },
+    "domains": {
+        "name": "domains",
+        "description": "List domains/DNS zones.",
+        "usage": [
+            "kaxorro domains",
+            "kaxorro <client> domains",
+        ],
+        "examples": [
+            ("kaxorro domains", "List domains from ALL clients"),
+            ("kaxorro acme domains", "List domains from 'acme' only"),
+        ],
+    },
+    "hosts": {
+        "name": "hosts",
+        "description": "List DNS records for a domain.",
+        "usage": [
+            "kaxorro hosts",
+            "kaxorro <client> hosts <domain>",
+        ],
+        "examples": [
+            ("kaxorro hosts", "List hosts from ALL clients"),
+            ("kaxorro acme hosts example.com", "List records for example.com"),
+        ],
+    },
+    "pcs": {
+        "name": "pcs",
+        "description": "List physical servers.",
+        "usage": [
+            "kaxorro pcs",
+            "kaxorro <client> pcs",
+        ],
+        "examples": [
+            ("kaxorro pcs", "List servers from ALL clients"),
+            ("kaxorro acme pcs", "List servers from 'acme' only"),
+        ],
+    },
+    "doctor": {
+        "name": "doctor",
+        "description": "Validate all configured credentials.",
+        "usage": [
+            "kaxorro doctor",
+            "kaxorro doctor <client>",
+        ],
+        "examples": [
+            ("kaxorro doctor", "Check all clients"),
+            ("kaxorro doctor acme", "Check only 'acme'"),
+        ],
+    },
+    "export": {
+        "name": "export",
+        "description": "Export configuration to a file.",
+        "usage": [
+            "kaxorro export <file>",
+            "kaxorro export <file> --password <pass>",
+        ],
+        "options": [
+            ("-p, --password", "Encrypt with password"),
+        ],
+        "examples": [
+            ("kaxorro export backup.yaml", "Export to YAML"),
+            ("kaxorro export backup.yaml -p secret", "Export encrypted"),
+        ],
+    },
+    "import": {
+        "name": "import",
+        "description": "Import configuration from a file.",
+        "usage": [
+            "kaxorro import <file>",
+            "kaxorro import <file> --password",
+            "kaxorro import <file> --merge",
+        ],
+        "options": [
+            ("-p, --password", "Decrypt with password"),
+            ("-m, --merge", "Merge with existing config"),
+        ],
+        "examples": [
+            ("kaxorro import backup.yaml", "Import (overwrites)"),
+            ("kaxorro import backup.yaml --merge", "Merge with existing"),
+        ],
+    },
+    "add": {
+        "name": "add",
+        "description": "Add a provider to a client.",
+        "usage": ["kaxorro <client> add <provider>"],
+        "examples": [
+            ("kaxorro acme add cloudflare", "Add Cloudflare provider"),
+            ("kaxorro acme add xcp-ng:dc1", "Add XCP-ng instance named 'dc1'"),
+        ],
+    },
+    "rm": {
+        "name": "rm",
+        "description": "Remove a provider from a client.",
+        "usage": ["kaxorro <client> rm <provider>"],
+        "examples": [
+            ("kaxorro acme rm cloudflare", "Remove Cloudflare provider"),
+        ],
+    },
+    "use": {
+        "name": "use",
+        "description": "Bind a service to specific provider(s).",
+        "usage": [
+            "kaxorro <client> use <service> <provider>",
+            "kaxorro <client> use <service> +<provider>",
+        ],
+        "examples": [
+            ("kaxorro acme use domains cloudflare", "Use Cloudflare for domains"),
+            ("kaxorro acme use domains +aws-route53", "Add Route53 to domains"),
+        ],
+    },
+    "forget": {
+        "name": "forget",
+        "description": "Remove service binding (use defaults).",
+        "usage": ["kaxorro <client> forget <service>"],
+        "examples": [
+            ("kaxorro acme forget domains", "Remove domains binding"),
+        ],
+    },
+    "info": {
+        "name": "info",
+        "description": "Show client information.",
+        "usage": [
+            "kaxorro <client>",
+            "kaxorro <client> info",
+        ],
+        "examples": [
+            ("kaxorro acme", "Show info for 'acme'"),
+            ("kaxorro acme info", "Same as above"),
+        ],
+    },
+}
+
+
+def _show_command_help(cmd: str) -> None:
+    """Show help for a specific command."""
+    cmd = cmd.lower()
+
+    if cmd not in COMMAND_HELP:
+        console.print(f"[yellow]Unknown command: {cmd}[/yellow]")
+        console.print("\nRun [cyan]kaxorro help[/cyan] to see available commands.")
+        return
+
+    info = COMMAND_HELP[cmd]
+
+    # Handle aliases
+    if "alias" in info:
+        info = COMMAND_HELP[info["alias"]]
+
+    console.print(f"[bold cyan]{info['name']}[/bold cyan]\n")
+    console.print(f"{info['description']}\n")
+
+    console.print("[bold]Usage:[/bold]")
+    for usage in info.get("usage", []):
+        console.print(f"  {usage}")
+    console.print()
+
+    if "options" in info:
+        console.print("[bold]Options:[/bold]")
+        for opt, desc in info["options"]:
+            console.print(f"  [cyan]{opt:<25}[/cyan] {desc}")
+        console.print()
+
+    console.print("[bold]Examples:[/bold]")
+    for cmd_ex, desc in info.get("examples", []):
+        console.print(f"  [dim]{cmd_ex}[/dim]")
+        console.print(f"    {desc}")
+
+
+# =============================================================================
 # MAIN CLI DISPATCHER
 # =============================================================================
+
+def _help_callback(value: bool) -> None:
+    """Custom help callback to show our structured help."""
+    if value:
+        _show_full_help()
+        raise typer.Exit()
+
 
 @app.callback(invoke_without_command=True)
 def main(
@@ -483,12 +894,18 @@ def main(
     subcmd: Optional[str] = typer.Argument(None, help="Subcommand or service"),
     arg: Optional[str] = typer.Argument(None, help="Additional argument"),
     arg2: Optional[str] = typer.Argument(None, help="Additional argument 2"),
-    # Output options
-    format: Optional[str] = typer.Option(None, "--format", help="Output specific fields"),
-    simple: bool = typer.Option(False, "--simple", "-s", help="Simple output (never JSON)"),
+    # Help option (custom handler)
+    help_flag: bool = typer.Option(False, "--help", "-h", callback=_help_callback, is_eager=True, help="Show help"),
+    # Output format options (--output=X or aliases)
+    output: Optional[str] = typer.Option(None, "--output", "-o", help="Output format: pretty|json|text[=DELIM]|no-ansi"),
+    pretty: bool = typer.Option(False, "--pretty", "-P", help="Pretty formatted output (default)"),
+    json_out: bool = typer.Option(False, "--json", "-J", help="JSON output"),
+    clean_text: Optional[str] = typer.Option(None, "--clean-text", "-T", help="Text output for parsing (optional delimiter)"),
+    no_color: bool = typer.Option(False, "--no-color", "-A", help="Pretty output without ANSI colors"),
+    # Field selection options
+    single: Optional[str] = typer.Option(None, "--single", "-1", help="Single field output (optional field name)"),
+    format: Optional[str] = typer.Option(None, "--format", help="Output specific fields (comma-separated)"),
     full: bool = typer.Option(False, "--full", "-F", help="Show all fields"),
-    json_out: bool = typer.Option(False, "--json", "-j", help="Force JSON output"),
-    no_color: bool = typer.Option(False, "--no-color", help="Disable colored output"),
     # Filter options
     filter_expr: Optional[List[str]] = typer.Option(None, "--filter", "-f", help="Filter results (e.g., --filter 'status=active')"),
     grep: Optional[str] = typer.Option(None, "--grep", "-g", help="Search pattern across all fields"),
@@ -508,46 +925,121 @@ def main(
 
     \b
     Global commands:
-      kaxorro list              List clients
-      kaxorro new <name>        Create client
-      kaxorro providers         List available providers
-      kaxorro services          List available services
+      kaxorro list|ls                 List all clients
+      kaxorro enroll [name]           Create/enroll a new client
+      kaxorro cancel [name] [-y|-f]   Cancel (remove) a client
+      kaxorro providers               List available providers
+      kaxorro services                List available services
+      kaxorro vms                     List VMs from ALL clients
+      kaxorro hosts                   List hosts from ALL clients
+      kaxorro domains                 List domains from ALL clients
+      kaxorro pcs                     List PCs from ALL clients
 
     \b
-    Client commands:
-      kaxorro <client> info                Show client config
-      kaxorro <client> kill                Delete client (alias: delete)
+    Local commands (with client):
+      kaxorro <client> list           Show client info
+      kaxorro <client> vms            List VMs from this client
+      kaxorro <client> domains        List domains from this client
+      kaxorro list <client> vms       Same as above (flexible syntax)
+      kaxorro vms <client>            Same as above
+
+    \b
+    Client management:
       kaxorro <client> add <provider>      Add provider
       kaxorro <client> rm <provider>       Remove provider
+      kaxorro <client> use <svc> <prov>    Bind service to provider
+      kaxorro <client> forget <svc>        Remove binding
 
     \b
-    Service bindings:
-      kaxorro <client> use <svc> <provider>   Set provider for service
-      kaxorro <client> use <svc> +<provider>  Add provider to service
-      kaxorro <client> forget <svc>           Remove binding
+    Output options:
+      -P, --pretty, --output=pretty   Pretty formatted (default)
+      -J, --json, --output=json       JSON output
+      -T, --clean-text, --output=text Text for parsing (tab-delimited)
+      -A, --no-color, --output=no-ansi Pretty without ANSI colors
+      -1, --single[=field]            Single field output
+      --format FIELDS                 Custom columns
+      --full                          All columns
 
     \b
-    Query services:
-      kaxorro <client> domains             List domains
-      kaxorro <client> hosts [domain]      List DNS records
-      kaxorro <client> vms                 List VMs
-      kaxorro <client> pcs                 List physical servers
-
-    \b
-    Options:
-      --debug / -d                         Show HTTP communication logs
-      --no-color                           Disable colored output
-      --config PATH                        Use alternate config file
-      --filter / -f EXPR                   Filter results (e.g., status=active)
-      --grep / -g PATTERN                  Search in all fields
-      --refresh / -r                       Ignore cache
-      --watch / -w N                       Refresh every N seconds
+    Filter options:
+      --filter / -f EXPR              Filter results (e.g., status=active)
+      --grep / -g PATTERN             Search in all fields
+      --refresh / -r                  Ignore cache
+      --watch / -w N                  Refresh every N seconds
     """
     # Apply environment config
     env_config = get_env_config()
 
-    # Handle no-color (env or flag)
-    if no_color or env_config["no_color"]:
+    # =================================================================
+    # Validate and normalize output options
+    # =================================================================
+
+    # Resolve output format from various sources (mutually exclusive)
+    output_modes = []
+    if output:
+        output_modes.append(f"--output={output}")
+    if pretty:
+        output_modes.append("--pretty/-P")
+    if json_out:
+        output_modes.append("--json/-J")
+    if clean_text is not None:  # Can be empty string
+        output_modes.append("--clean-text/-T")
+    if no_color:
+        output_modes.append("--no-color/-A")
+
+    if len(output_modes) > 1:
+        print_error(f"Options {' and '.join(output_modes)} are mutually exclusive")
+        raise typer.Exit(1)
+
+    # Validate --single vs --format vs --full (mutually exclusive)
+    field_modes = []
+    if single is not None:  # Can be empty string (flag without value)
+        field_modes.append("--single/-1")
+    if format:
+        field_modes.append("--format")
+    if full:
+        field_modes.append("--full")
+
+    if len(field_modes) > 1:
+        print_error(f"Options {' and '.join(field_modes)} are mutually exclusive")
+        raise typer.Exit(1)
+
+    # Normalize output format to internal representation
+    # Priority: explicit --output > aliases > defaults
+    output_format = "pretty"  # default
+    text_delimiter = "\t"  # default for text mode
+
+    if output:
+        if output.startswith("text"):
+            output_format = "text"
+            if "=" in output:
+                text_delimiter = output.split("=", 1)[1]
+        elif output == "json":
+            output_format = "json"
+        elif output == "no-ansi":
+            output_format = "no-ansi"
+        elif output == "pretty":
+            output_format = "pretty"
+        else:
+            print_error(f"Unknown output format: {output}. Use: pretty|json|text[=DELIM]|no-ansi")
+            raise typer.Exit(1)
+    elif json_out:
+        output_format = "json"
+    elif clean_text is not None:
+        output_format = "text"
+        if clean_text:  # Non-empty = delimiter provided
+            text_delimiter = clean_text
+    elif no_color:
+        output_format = "no-ansi"
+    # pretty is already the default
+
+    # Normalize single field option
+    # single can be: None (not specified), "" (flag only), or "fieldname"
+    use_single = single is not None
+    single_field = single if single else None  # Empty string becomes None (use default)
+
+    # Handle no-color mode (from output format or env)
+    if output_format == "no-ansi" or env_config["no_color"]:
         set_no_color(True)
 
     # Enable debug logging if requested (env or flag)
@@ -569,135 +1061,421 @@ def main(
     if not client_or_cmd and env_config["client"]:
         client_or_cmd = env_config["client"]
 
-    # No arguments = show help
+    # No arguments = show simple usage
     if not client_or_cmd:
-        console.print(ctx.get_help())
+        _show_simple_usage()
         return
 
-    # Check if it's a global command (without --)
-    if client_or_cmd in ("list", "new", "providers", "services", "help", "doctor", "export", "import", "alias"):
-        # Re-invoke as command
-        if client_or_cmd == "list":
-            cmd_list(cfg_path)
-        elif client_or_cmd == "new":
-            cmd_new(subcmd, cfg_path)
-        elif client_or_cmd == "providers":
-            cmd_providers()
-        elif client_or_cmd == "services":
-            cmd_services()
-        elif client_or_cmd == "doctor":
-            cmd_doctor(subcmd, cfg_path)
-        elif client_or_cmd == "export":
-            cmd_export(Path(subcmd) if subcmd else None, arg, cfg_path)
-        elif client_or_cmd == "import":
-            cmd_import(Path(subcmd) if subcmd else None, arg, cfg_path)
-        elif client_or_cmd == "alias":
-            cmd_alias(subcmd, cfg_path)
-        elif client_or_cmd == "help":
-            console.print(ctx.get_help())
-        return
+    # Collect all arguments for flexible parsing
+    args = [a for a in [client_or_cmd, subcmd, arg, arg2] if a is not None]
 
-    # Otherwise, treat as client name
-    client_name = client_or_cmd
+    # Define command sets
+    COMMANDS_GLOBAL_ONLY = {"doctor", "export", "import"}
+    COMMANDS_HELP = {"help"}
+    COMMANDS_CATALOG = {"providers", "services"}  # Without client = show available options
+    COMMANDS_INVENTORY = {"vms", "hosts", "domains", "pcs"}  # Without client = all clients
+    COMMANDS_CLIENT_MGMT = {"enroll", "cancel"}  # Creates/removes clients
+    COMMANDS_LIST = {"list", "ls"}  # List all clients or client info
+    COMMANDS_CLIENT_OPS = {"info", "add", "rm", "use", "forget", "delete", "kill"}
+    ALL_COMMANDS = (COMMANDS_GLOBAL_ONLY | COMMANDS_HELP | COMMANDS_CATALOG | COMMANDS_INVENTORY |
+                    COMMANDS_CLIENT_MGMT | COMMANDS_LIST | COMMANDS_CLIENT_OPS)
+
+    # Helper to parse flexible syntax
+    def parse_args(args):
+        """Parse args to extract client, command, and remaining args.
+
+        Supports flexible order: client cmd args OR cmd client args OR cmd args client
+        The first non-command word found is treated as client name.
+        """
+        client = None
+        command = None
+        remaining = []
+
+        for a in args:
+            if a in ALL_COMMANDS and command is None:
+                command = a
+            elif client is None and a not in ALL_COMMANDS:
+                # First non-command word is the client name
+                client = a
+            else:
+                # Everything else goes to remaining
+                remaining.append(a)
+
+        return client, command, remaining
+
+    client_name, command, remaining = parse_args(args)
+
+    # Normalize list/ls
+    if command in ("list", "ls"):
+        command = "list"
 
     try:
         config = Config(config_path=cfg_path)
 
-        # Resolve alias
-        client_name = config.resolve_alias(client_name)
-
-        # Check if client exists
-        if not config.client_exists(client_name):
-            print_error(f"Client '{client_name}' not found. Use 'kaxorro list' to see clients.")
-            raise typer.Exit(1)
-
-        # No subcommand = show info
-        if not subcmd:
-            _show_client_info(config, client_name)
+        # Handle help command with different behaviors
+        if command == "help":
+            target = client_name or (remaining[0] if remaining else None)
+            _show_help(target)
             return
 
-        # Client subcommands
-        if subcmd == "info":
-            _show_client_info(config, client_name)
+        if command == "doctor":
+            # doctor [client] - validate one or all clients
+            target = client_name or (remaining[0] if remaining else None)
+            cmd_doctor(target, cfg_path)
+            return
 
-        elif subcmd == "delete" or subcmd == "kill":
-            if Confirm.ask(f"[red]Delete client '{client_name}' and all its data?[/red]", default=False):
-                config.delete_client(client_name)
-                print_success(f"Deleted client '{client_name}'")
+        if command == "export":
+            # export <file> [password]
+            output_file = client_name or (remaining[0] if remaining else None)
+            password = remaining[0] if client_name and remaining else (remaining[1] if len(remaining) > 1 else None)
+            cmd_export(Path(output_file) if output_file else None, password, cfg_path)
+            return
 
-        elif subcmd == "add":
-            if not arg:
-                print_error("Usage: kaxorro <client> add <provider>")
-                raise typer.Exit(1)
-            _add_provider_interactive(config, client_name, arg)
+        if command == "import":
+            # import <file> [password]
+            input_file = client_name or (remaining[0] if remaining else None)
+            password = remaining[0] if client_name and remaining else (remaining[1] if len(remaining) > 1 else None)
+            cmd_import(Path(input_file) if input_file else None, password, cfg_path)
+            return
 
-        elif subcmd == "rm":
-            if not arg:
-                print_error("Usage: kaxorro <client> rm <provider>")
-                raise typer.Exit(1)
-            config.remove_provider(client_name, arg)
-            print_success(f"Removed provider '{arg}'")
+        # Catalog commands: providers/services
+        # Without client: show available options
+        # With "list" prefix: show configured across all/one client
+        if command == "providers":
+            cmd_providers()
+            return
 
-        elif subcmd == "use":
-            if not arg or not arg2:
-                print_error("Usage: kaxorro <client> use <service> <provider>")
-                raise typer.Exit(1)
-            _handle_use(config, client_name, arg, arg2)
+        if command == "services":
+            cmd_services()
+            return
 
-        elif subcmd == "forget":
-            if not arg:
-                print_error("Usage: kaxorro <client> forget <service> [provider]")
-                raise typer.Exit(1)
-            config.forget_use(client_name, arg, arg2)
-            if arg2:
-                print_success(f"Removed '{arg2}' from '{arg}' binding")
+        # Client management commands
+        if command == "enroll":
+            cmd_enroll(client_name, cfg_path)
+            return
+
+        if command == "cancel":
+            # Parse flags from remaining args
+            yes_flag = "--yes" in remaining or "-y" in remaining
+            force_flag = "--force" in remaining or "-f" in remaining
+            cmd_cancel(client_name, yes=yes_flag, force=force_flag, config_path=cfg_path)
+            return
+
+        # List command - flexible behavior
+        if command == "list":
+            # Check what follows: could be client name, or subcommand (providers, services, etc.)
+            if not client_name and not remaining:
+                # kaxorro list - list all clients
+                cmd_list(cfg_path)
+                return
+
+            # Check if first part after "list" is a known sub-item
+            sub_item = None
+            target_client = client_name
+
+            # If client_name is a sub-item (providers, services, etc.), swap
+            if client_name in COMMANDS_INVENTORY | COMMANDS_CATALOG:
+                sub_item = client_name
+                target_client = remaining[0] if remaining else None
+            elif remaining and remaining[0] in COMMANDS_INVENTORY | COMMANDS_CATALOG:
+                sub_item = remaining[0]
+                # Target client already set
+
+            if sub_item:
+                # kaxorro list providers [client] - show configured providers
+                # kaxorro list services [client] - show configured services
+                # kaxorro list vms [client] - list vms
+                # etc.
+                _handle_list_subitem(config, sub_item, target_client, format, use_single, single_field,
+                                     full, output_format, text_delimiter, filter_expr, grep, refresh, watch)
+                return
+
+            # kaxorro list <client> - show client info
+            if target_client:
+                resolved = config.resolve_alias(target_client)
+                if config.client_exists(resolved):
+                    _show_client_info(config, resolved)
+                    return
+                else:
+                    print_error(f"Client '{resolved}' not found. Use 'kaxorro list' to see clients.")
+                    raise typer.Exit(1)
+
+            cmd_list(cfg_path)
+            return
+
+        # Inventory commands (vms, hosts, domains, pcs)
+        # Without client: query ALL clients
+        # With client: query specific client
+        if command in COMMANDS_INVENTORY:
+            if client_name:
+                resolved = config.resolve_alias(client_name)
+                if not config.client_exists(resolved):
+                    print_error(f"Client '{resolved}' not found. Use 'kaxorro list' to see clients.")
+                    raise typer.Exit(1)
+                client_obj = config.get_client(resolved)
+                _run_service_query(client_obj, command, remaining, format, use_single, single_field,
+                                   full, output_format, text_delimiter, filter_expr, grep, refresh, watch)
             else:
-                print_success(f"Removed '{arg}' binding (using defaults)")
+                # Global: query all clients
+                _run_global_service_query(config, command, remaining, format, use_single, single_field,
+                                          full, output_format, text_delimiter, filter_expr, grep, refresh, watch)
+            return
 
-        # Services
-        elif subcmd in ("domains", "hosts", "vms", "pcs"):
-            client = config.get_client(client_name)
-            handler = get_output_handler(subcmd, format, simple, full, json_out)
+        # Client-specific operations (need client name)
+        if client_name:
+            resolved = config.resolve_alias(client_name)
+            if not config.client_exists(resolved):
+                print_error(f"Client '{resolved}' not found. Use 'kaxorro list' to see clients.")
+                raise typer.Exit(1)
 
-            # Build query kwargs
-            query_kwargs = {"refresh": refresh}
-            if subcmd == "hosts":
-                query_kwargs["domain"] = arg
+            # If no command but we have a client, show info
+            if not command:
+                _show_client_info(config, resolved)
+                return
 
-            # Run query (with optional watch mode)
-            def run_query():
-                data = query_service(client, subcmd, **query_kwargs)
-                # Apply filters
-                if filter_expr:
-                    filters = parse_filters(filter_expr)
-                    data = apply_filters(data, filters)
-                if grep:
-                    data = grep_filter(data, grep)
-                return data
+            # Handle client subcommands
+            if command == "info":
+                _show_client_info(config, resolved)
+                return
 
-            if watch:
-                try:
-                    while True:
-                        console.clear()
-                        data = run_query()
-                        handler.output(data)
-                        console.print(f"\n[dim]Refreshing in {watch}s... (Ctrl+C to stop)[/dim]")
-                        time.sleep(watch)
-                        query_kwargs["refresh"] = True  # Force refresh on subsequent calls
-                except KeyboardInterrupt:
-                    pass
-            else:
-                data = run_query()
-                handler.output(data)
+            if command in ("delete", "kill"):
+                print_info(f"Note: 'kaxorro {resolved} {command}' is deprecated. Use 'kaxorro cancel {resolved}' instead.")
+                cmd_cancel(resolved, yes=False, force=False, config_path=cfg_path)
+                return
 
-        else:
-            print_error(f"Unknown command: {subcmd}")
+            if command == "add":
+                provider = remaining[0] if remaining else None
+                if not provider:
+                    print_error("Usage: kaxorro <client> add <provider>")
+                    raise typer.Exit(1)
+                _add_provider_interactive(config, resolved, provider)
+                return
+
+            if command == "rm":
+                provider = remaining[0] if remaining else None
+                if not provider:
+                    print_error("Usage: kaxorro <client> rm <provider>")
+                    raise typer.Exit(1)
+                config.remove_provider(resolved, provider)
+                print_success(f"Removed provider '{provider}'")
+                return
+
+            if command == "use":
+                service = remaining[0] if len(remaining) > 0 else None
+                provider = remaining[1] if len(remaining) > 1 else None
+                if not service or not provider:
+                    print_error("Usage: kaxorro <client> use <service> <provider>")
+                    raise typer.Exit(1)
+                _handle_use(config, resolved, service, provider)
+                return
+
+            if command == "forget":
+                service = remaining[0] if len(remaining) > 0 else None
+                provider = remaining[1] if len(remaining) > 1 else None
+                if not service:
+                    print_error("Usage: kaxorro <client> forget <service> [provider]")
+                    raise typer.Exit(1)
+                config.forget_use(resolved, service, provider)
+                if provider:
+                    print_success(f"Removed '{provider}' from '{service}' binding")
+                else:
+                    print_success(f"Removed '{service}' binding (using defaults)")
+                return
+
+            print_error(f"Unknown command: {command}")
             raise typer.Exit(1)
+
+        # If we get here with a client_or_cmd that's not a command, it might be a client name
+        if client_or_cmd:
+            resolved = config.resolve_alias(client_or_cmd)
+            if config.client_exists(resolved):
+                _show_client_info(config, resolved)
+                return
+            else:
+                print_error(f"Client '{resolved}' not found. Use 'kaxorro list' to see clients.")
+                raise typer.Exit(1)
+
+        console.print(ctx.get_help())
 
     except typer.Exit:
         raise
     except Exception as e:
         handle_error(e)
+
+
+def _run_service_query(client, service: str, remaining: list, format_fields, use_single, single_field,
+                       full, output_format, text_delimiter, filter_expr, grep, refresh, watch) -> None:
+    """Run a service query for a single client."""
+    handler = get_output_handler(service, format_fields, use_single, single_field, full, output_format, text_delimiter)
+
+    query_kwargs = {"refresh": refresh}
+    if service == "hosts" and remaining:
+        query_kwargs["domain"] = remaining[0]
+
+    def run_query():
+        data = query_service(client, service, **query_kwargs)
+        if filter_expr:
+            filters = parse_filters(filter_expr)
+            data = apply_filters(data, filters)
+        if grep:
+            data = grep_filter(data, grep)
+        return data
+
+    if watch:
+        try:
+            while True:
+                console.clear()
+                data = run_query()
+                handler.output(data)
+                console.print(f"\n[dim]Refreshing in {watch}s... (Ctrl+C to stop)[/dim]")
+                time.sleep(watch)
+                query_kwargs["refresh"] = True
+        except KeyboardInterrupt:
+            pass
+    else:
+        data = run_query()
+        handler.output(data)
+
+
+def _run_global_service_query(config: Config, service: str, remaining: list, format_fields, use_single, single_field,
+                              full, output_format, text_delimiter, filter_expr, grep, refresh, watch) -> None:
+    """Run a service query across ALL clients."""
+    handler = get_output_handler(service, format_fields, use_single, single_field, full, output_format, text_delimiter)
+
+    query_kwargs = {"refresh": refresh}
+    if service == "hosts" and remaining:
+        query_kwargs["domain"] = remaining[0]
+
+    def run_query():
+        all_data = []
+        for client_name in config.list_clients():
+            try:
+                client = config.get_client(client_name)
+                data = query_service(client, service, **query_kwargs)
+                # Add client name to each result
+                for item in data:
+                    item["_client"] = client_name
+                all_data.extend(data)
+            except Exception:
+                # Skip clients that fail
+                pass
+        if filter_expr:
+            filters = parse_filters(filter_expr)
+            all_data = apply_filters(all_data, filters)
+        if grep:
+            all_data = grep_filter(all_data, grep)
+        return all_data
+
+    if watch:
+        try:
+            while True:
+                console.clear()
+                data = run_query()
+                handler.output(data)
+                console.print(f"\n[dim]Refreshing in {watch}s... (Ctrl+C to stop)[/dim]")
+                time.sleep(watch)
+                query_kwargs["refresh"] = True
+        except KeyboardInterrupt:
+            pass
+    else:
+        data = run_query()
+        handler.output(data)
+
+
+def _handle_list_subitem(config: Config, sub_item: str, client_name: Optional[str], format_fields,
+                         use_single, single_field, full, output_format, text_delimiter,
+                         filter_expr, grep, refresh, watch) -> None:
+    """Handle 'list providers', 'list services', 'list vms', etc."""
+    if sub_item in ("providers", "services"):
+        # Show configured providers/services across clients
+        if client_name:
+            resolved = config.resolve_alias(client_name)
+            if not config.client_exists(resolved):
+                print_error(f"Client '{resolved}' not found.")
+                raise typer.Exit(1)
+            _show_client_configured(config, resolved, sub_item)
+        else:
+            _show_all_configured(config, sub_item)
+    else:
+        # It's an inventory query (vms, hosts, domains, pcs)
+        if client_name:
+            resolved = config.resolve_alias(client_name)
+            if not config.client_exists(resolved):
+                print_error(f"Client '{resolved}' not found.")
+                raise typer.Exit(1)
+            client_obj = config.get_client(resolved)
+            _run_service_query(client_obj, sub_item, [], format_fields, use_single, single_field,
+                               full, output_format, text_delimiter, filter_expr, grep, refresh, watch)
+        else:
+            _run_global_service_query(config, sub_item, [], format_fields, use_single, single_field,
+                                      full, output_format, text_delimiter, filter_expr, grep, refresh, watch)
+
+
+def _show_client_configured(config: Config, client_name: str, item_type: str) -> None:
+    """Show configured providers or services for a specific client."""
+    info = config.get_client_info(client_name)
+
+    if item_type == "providers":
+        table = Table(show_header=True, header_style="bold cyan")
+        table.add_column("PROVIDER")
+        table.add_column("SERVICES")
+
+        if info["providers"]:
+            for pid, pinfo in info["providers"].items():
+                services = ", ".join(pinfo["services"])
+                table.add_row(pid, services)
+            console.print(table)
+        else:
+            print_info(f"No providers configured for '{client_name}'")
+    else:  # services
+        table = Table(show_header=True, header_style="bold cyan")
+        table.add_column("SERVICE")
+        table.add_column("PROVIDERS")
+
+        if info["use"]:
+            for svc, providers in info["use"].items():
+                table.add_row(svc, ", ".join(providers))
+            console.print(table)
+        else:
+            print_info(f"No service bindings for '{client_name}' (using defaults)")
+
+
+def _show_all_configured(config: Config, item_type: str) -> None:
+    """Show configured providers or services across ALL clients."""
+    clients = config.list_clients()
+
+    if not clients:
+        print_info("No clients configured.")
+        return
+
+    table = Table(show_header=True, header_style="bold cyan")
+    table.add_column("CLIENT")
+
+    if item_type == "providers":
+        table.add_column("PROVIDER")
+        table.add_column("SERVICES")
+
+        for client_name in clients:
+            info = config.get_client_info(client_name)
+            if info["providers"]:
+                for pid, pinfo in info["providers"].items():
+                    services = ", ".join(pinfo["services"])
+                    table.add_row(client_name, pid, services)
+            else:
+                table.add_row(client_name, "-", "-")
+    else:  # services
+        table.add_column("SERVICE")
+        table.add_column("PROVIDERS")
+
+        for client_name in clients:
+            info = config.get_client_info(client_name)
+            if info["use"]:
+                for svc, providers in info["use"].items():
+                    table.add_row(client_name, svc, ", ".join(providers))
+            else:
+                table.add_row(client_name, "(defaults)", "-")
+
+    console.print(table)
 
 
 def _show_client_info(config: Config, name: str) -> None:

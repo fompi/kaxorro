@@ -1,6 +1,39 @@
-"""Provider implementations."""
+"""Provider implementations.
+
+This module is the entry point for the provider subsystem. It provides
+a factory function for creating provider instances and exposes all
+available provider classes.
+
+Available Providers:
+    - ``cloudflare``: Cloudflare DNS management (domains, hosts)
+    - ``hetzner-cloud``: Hetzner Cloud virtual machines (vms)
+    - ``hetzner-robot``: Hetzner dedicated servers (pcs)
+    - ``aws-route53``: AWS Route53 DNS (domains, hosts) - requires boto3
+    - ``xcp-ng``: XCP-ng/Xen virtualization (vms, pcs) - multi-instance
+
+Example:
+    >>> from kaxorro.providers import create_provider
+    >>> provider = create_provider("cloudflare", {"api_token": "xxx"})
+    >>> with provider:
+    ...     domains = provider.get_domains()
+
+Multi-Instance Providers:
+    Some providers support multiple instances (e.g., multiple XCP-ng servers).
+    Use the format ``base-id:instance-name`` for the provider ID:
+
+    >>> provider = create_provider("xcp-ng:production", {
+    ...     "url": "https://xen-prod.example.com",
+    ...     "user": "root",
+    ...     "password": "xxx"
+    ... })
+
+Optional Dependencies:
+    - ``boto3``: Required for AWS Route53 provider
+    - ``cryptography``: Required for encrypted config export
+"""
 
 from typing import Dict, Type
+
 from .base import BaseProvider
 from .cloudflare import CloudflareProvider
 from .hetzner_cloud import HetznerCloudProvider
@@ -14,6 +47,7 @@ PROVIDER_CLASSES: Dict[str, Type[BaseProvider]] = {
     "hetzner-robot": HetznerRobotProvider,
     "xcp-ng": XCPngProvider,
 }
+"""Mapping of provider IDs to their implementation classes."""
 
 # Optional AWS provider (requires boto3)
 try:
@@ -24,9 +58,27 @@ except ImportError:
 
 
 def get_provider_class(provider_id: str) -> Type[BaseProvider]:
-    """Get the provider class for a provider ID.
+    """Get the provider class for a given provider ID.
 
-    Handles multi-instance providers (e.g., "xcp-ng:myserver" -> XCPngProvider).
+    Handles multi-instance providers by extracting the base ID from
+    formats like "xcp-ng:myserver".
+
+    Args:
+        provider_id: Provider identifier, optionally with instance name.
+
+    Returns:
+        The provider class (not an instance).
+
+    Raises:
+        KeyError: If provider ID is not registered.
+
+    Example:
+        >>> cls = get_provider_class("cloudflare")
+        >>> cls
+        <class 'kaxorro.providers.cloudflare.CloudflareProvider'>
+        >>> cls = get_provider_class("xcp-ng:prod")  # Multi-instance
+        >>> cls
+        <class 'kaxorro.providers.xcp_ng.XCPngProvider'>
     """
     # Handle multi-instance providers (e.g., "xcp-ng:myserver")
     base_id = provider_id.split(":")[0]
@@ -42,12 +94,37 @@ def create_provider(
     credentials: Dict[str, str],
     test_mode: bool = False,
 ) -> BaseProvider:
-    """Create a provider instance with credentials.
+    """Create and return a provider instance.
+
+    This is the main factory function for creating providers. It handles
+    looking up the correct class, passing credentials, and setting up
+    multi-instance providers.
 
     Args:
-        provider_id: The provider identifier (can include instance name like "xcp-ng:myserver")
-        credentials: Provider credentials
-        test_mode: If True, use short timeout for credential validation
+        provider_id: Provider identifier. May include instance name for
+            multi-instance providers (e.g., "xcp-ng:production").
+        credentials: Dictionary of credentials for the provider.
+        test_mode: If True, use shorter timeouts suitable for credential
+            validation (default: False).
+
+    Returns:
+        Initialized provider instance ready for use.
+
+    Raises:
+        KeyError: If provider ID is not registered.
+
+    Example:
+        >>> provider = create_provider("cloudflare", {"api_token": "xxx"})
+        >>> with provider:
+        ...     if provider.test_connection():
+        ...         domains = provider.get_domains()
+
+        >>> # Multi-instance provider
+        >>> provider = create_provider("xcp-ng:prod", {
+        ...     "url": "https://xen.example.com",
+        ...     "user": "root",
+        ...     "password": "secret"
+        ... })
     """
     cls = get_provider_class(provider_id)
 

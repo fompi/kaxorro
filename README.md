@@ -2,33 +2,47 @@
 
 CLI para gestionar infraestructura de clientes desde múltiples proveedores.
 
+[![CI](https://github.com/yourusername/kaxorro/workflows/CI/badge.svg)](https://github.com/yourusername/kaxorro/actions)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
+
 ## Instalación
 
-### Con Nix (recomendado)
+### Con pip
+
+```bash
+pip install kaxorro
+```
+
+### Con Nix
 
 ```bash
 nix-shell
 kaxorro --help
 ```
 
-### Manual
+### Desarrollo
 
 ```bash
-pip install typer rich httpx pyyaml
-python3 run.py --help
+git clone https://github.com/yourusername/kaxorro.git
+cd kaxorro
+pip install -e ".[dev]"
+pre-commit install
 ```
 
 ### Dependencias opcionales
 
 ```bash
 # AWS Route53 support
-pip install boto3
+pip install kaxorro[aws]
 
 # Config encryption
-pip install cryptography
+pip install kaxorro[crypto]
 
-# Development/testing
-pip install pytest pytest-cov respx mypy
+# All optional dependencies
+pip install kaxorro[all]
+
+# Development (includes all + test tools)
+pip install kaxorro[dev]
 ```
 
 ## Conceptos
@@ -72,6 +86,9 @@ Un cliente es una configuración que agrupa proveedores y define qué proveedor 
 | `KAXORRO_CLIENT` | Cliente por defecto | `KAXORRO_CLIENT=acme` |
 | `KAXORRO_CONFIG` | Ruta al config | `KAXORRO_CONFIG=/path/to/config.yaml` |
 | `KAXORRO_CACHE_TTL` | TTL de caché (segundos) | `KAXORRO_CACHE_TTL=600` |
+| `KAXORRO_CONFIRM` | Modo de confirmación | `KAXORRO_CONFIRM=never` |
+| `KAXORRO_LOG_JSON` | Logs en formato JSON | `KAXORRO_LOG_JSON=1` |
+| `KAXORRO_LOG_FILE` | Guardar logs a archivo | `KAXORRO_LOG_FILE=1` |
 | `NO_COLOR` | Desactiva colores | `NO_COLOR=1` |
 
 ```bash
@@ -120,14 +137,31 @@ kaxorro import backup.yaml --merge  # Combina con config existente
 kaxorro micliente info
 
 # Eliminar cliente
-kaxorro micliente delete
-kaxorro micliente kill      # Alias de delete
+kaxorro remove micliente           # Pide confirmación
+kaxorro remove micliente --yes     # Elimina sin preguntar
+kaxorro remove micliente --force   # Fuerza eliminación
 
 # Añadir proveedor (interactivo)
 kaxorro micliente add cloudflare
 
 # Quitar proveedor
 kaxorro micliente rm cloudflare
+```
+
+### Control de confirmación
+
+El comportamiento de confirmación se puede controlar con la variable de entorno `KAXORRO_CONFIRM`:
+
+| Valor | Descripción |
+|-------|-------------|
+| `ask` | Pide confirmación (por defecto) |
+| `always` | Siempre pide confirmación |
+| `never` | Nunca pide confirmación |
+
+```bash
+# Ejemplos
+KAXORRO_CONFIRM=never kaxorro remove acme   # Elimina sin preguntar
+KAXORRO_CONFIRM=always kaxorro remove acme  # Siempre pregunta
 ```
 
 ## Vincular servicios
@@ -237,18 +271,99 @@ kaxorro acme vms --watch 5
 kaxorro acme vms --watch 10 --filter "status=running"
 ```
 
-### Debug
+### Debug y Logging
+
+kaxorro usa logging estructurado con [structlog](https://www.structlog.org/) que incluye:
+
+- **Mascarado automático de secretos**: tokens, passwords y API keys se ocultan en logs
+- **Salida JSON opcional**: ideal para agregación de logs (ELK, Datadog, etc.)
+- **Rotación de archivos**: logs a archivo con límite de 5MB y 3 backups
 
 ```bash
 # Activar debug (muestra requests HTTP)
 kaxorro acme domains --debug
 
-# Debug con log a archivo (~/.kaxorro/debug.log)
+# Debug con log a archivo (~/.kaxorro/kaxorro.log)
 kaxorro acme domains --debug --debug-file
 
 # Via variable de entorno
 KAXORRO_DEBUG=1 kaxorro acme domains
+
+# Logs en formato JSON (útil para log aggregation)
+KAXORRO_LOG_JSON=1 kaxorro acme domains --debug
 ```
+
+---
+
+## Ejecución paralela y async
+
+### Ejecución paralela (sync)
+
+Cuando tienes múltiples proveedores para un servicio, puedes consultarlos en paralelo:
+
+```bash
+# Consulta paralela (más rápido con múltiples proveedores)
+kaxorro acme domains --parallel
+
+# Limitar número de workers
+kaxorro acme domains --parallel --workers 2
+```
+
+### API async (programática)
+
+Para uso programático, kaxorro ofrece una API async completa:
+
+```python
+import asyncio
+from kaxorro.config import load_config
+from kaxorro.services import query_service_async
+
+async def main():
+    config = load_config()
+    client = config.get_client("acme")
+
+    # Consulta async (ejecuta proveedores concurrentemente)
+    domains = await query_service_async(client, "domains")
+    print(f"Found {len(domains)} domains")
+
+asyncio.run(main())
+```
+
+También hay un `AsyncBaseProvider` para implementar proveedores con soporte nativo async.
+
+---
+
+## Rate Limiting
+
+kaxorro incluye rate limiting configurable para evitar superar los límites de las APIs:
+
+| Parámetro | Por defecto | Descripción |
+|-----------|-------------|-------------|
+| `requests_per_second` | 10.0 | Peticiones por segundo |
+| `burst_size` | 20 | Ráfaga máxima permitida |
+
+El rate limiter usa el algoritmo **Token Bucket** que permite ráfagas controladas mientras mantiene un límite sostenido.
+
+### Configuración programática
+
+```python
+from kaxorro.ratelimit import RateLimitConfig, get_rate_limiter
+
+# Configuración global
+config = RateLimitConfig(
+    requests_per_second=5.0,  # 5 req/s máximo sostenido
+    burst_size=10,            # hasta 10 en ráfaga
+    enabled=True
+)
+limiter = get_rate_limiter(config)
+
+# Desactivar rate limiting
+config = RateLimitConfig(enabled=False)
+```
+
+### Rate limiting por proveedor
+
+Cada proveedor tiene su propio bucket, evitando que un proveedor lento afecte a otros.
 
 ---
 
@@ -435,7 +550,7 @@ kaxorro acme add xcp-ng:prod-cluster
 2. **Usuario**: Por defecto `root`
 3. **Contraseña**: La contraseña del usuario
 
-> **Nota**: Los certificados autofirmados son aceptados automáticamente. Si tienes problemas SSL, prueba con `http://` en lugar de `https://`.
+> **Nota**: Los certificados autofirmados son aceptados por defecto. Si quieres habilitar la verificación SSL, añade `verify_ssl: "true"` en las credenciales. Si tienes problemas SSL, prueba con `http://` en lugar de `https://`.
 
 ---
 
@@ -610,13 +725,38 @@ kaxorro acme vms --refresh
 
 ---
 
+## Caché
+
+Los resultados se cachean automáticamente para mejorar el rendimiento. El sistema de caché tiene límites configurables:
+
+| Parámetro | Por defecto | Descripción |
+|-----------|-------------|-------------|
+| TTL | 300s (5 min) | Tiempo de vida de cada entrada |
+| Max entries | 100 | Número máximo de entradas |
+| Max size | 50 MB | Tamaño máximo total de la caché |
+
+Cuando se exceden los límites, las entradas más antiguas se eliminan automáticamente (LRU).
+
+```bash
+# Ver estadísticas de caché
+kaxorro cache stats
+
+# Limpiar caché
+kaxorro cache clear
+
+# Forzar refresh ignorando caché
+kaxorro acme domains --refresh
+```
+
+---
+
 ## Directorios y archivos
 
 | Ruta | Descripción |
 |------|-------------|
 | `~/.kaxorro.yaml` | Configuración principal |
-| `~/.kaxorro/cache/` | Caché de resultados |
-| `~/.kaxorro/debug.log` | Log de debug (con `--debug-file`) |
+| `~/.kaxorro/cache/` | Caché de resultados (auto-limpiado) |
+| `~/.kaxorro/kaxorro.log` | Log estructurado (con `--debug-file`) |
 
 ---
 
@@ -664,3 +804,35 @@ Para añadir un nuevo proveedor (ej: OVH, Porkbun), solo hay que:
 1. Crear `src/kaxorro/providers/ovh.py` heredando de `BaseProvider`
 2. Registrar en `src/kaxorro/registry.py`
 3. Los servicios existentes funcionarán automáticamente
+
+Ver [CONTRIBUTING.md](CONTRIBUTING.md) para más detalles.
+
+---
+
+## Desarrollo
+
+```bash
+# Instalar dependencias de desarrollo
+pip install -e ".[dev]"
+
+# Instalar pre-commit hooks
+pre-commit install
+
+# Ejecutar tests
+pytest
+
+# Tests con cobertura
+pytest --cov=kaxorro --cov-report=term-missing
+
+# Ejecutar linter
+ruff check src/ tests/
+
+# Ejecutar type checker
+mypy src/kaxorro
+```
+
+---
+
+## Licencia
+
+MIT

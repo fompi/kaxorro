@@ -100,11 +100,11 @@ class HetznerCloudProvider(BaseProvider):
                 "id": s["id"],
                 "name": s["name"],
                 "status": s["status"],
-                "type": s.get("server_type", {}).get("name", ""),
-                "datacenter": s.get("datacenter", {}).get("name", ""),
-                "ip": s.get("public_net", {}).get("ipv4", {}).get("ip", ""),
-                "ipv6": s.get("public_net", {}).get("ipv6", {}).get("ip", ""),
-                "image": s.get("image", {}).get("name", "") if s.get("image") else "",
+                "type": (s.get("server_type") or {}).get("name", ""),
+                "datacenter": (s.get("datacenter") or {}).get("name", ""),
+                "ip": ((s.get("public_net") or {}).get("ipv4") or {}).get("ip", ""),
+                "ipv6": ((s.get("public_net") or {}).get("ipv6") or {}).get("ip", ""),
+                "image": (s.get("image") or {}).get("name", ""),
                 "provider": self.PROVIDER_ID,
             }
             for s in servers

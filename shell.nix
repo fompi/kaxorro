@@ -15,10 +15,20 @@ pkgs.mkShell {
   buildInputs = [
     python
     pythonPackages.pip
+    # Runtime dependencies
     pythonPackages.typer
     pythonPackages.rich
     pythonPackages.httpx
     pythonPackages.pyyaml
+    pythonPackages.structlog
+    pythonPackages.cryptography
+    pythonPackages.boto3
+    # Development dependencies
+    pythonPackages.pytest
+    pythonPackages.pytest-cov
+    pythonPackages.pytest-asyncio
+    pythonPackages.ruff
+    pythonPackages.mypy
     kaxorroWrapper
   ];
 

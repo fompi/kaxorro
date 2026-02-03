@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kaxorro"
-version = "0.3.0"
+version = "0.5.1"
 description = "Multi-provider infrastructure query tool"
 requires-python = ">=3.9"
 dependencies = [
@@ -12,6 +12,7 @@ dependencies = [
     "rich>=13.0.0",
     "httpx>=0.25.0",
     "pyyaml>=6.0",
+    "structlog>=23.0.0",
 ]
 
 [project.optional-dependencies]
@@ -20,11 +21,20 @@ crypto = ["cryptography>=41.0.0"]
 test = [
     "pytest>=7.0.0",
     "pytest-cov>=4.0.0",
+    "pytest-asyncio>=0.21.0",
     "respx>=0.20.0",
 ]
+docs = [
+    "mkdocs>=1.5.0",
+    "mkdocs-material>=9.5.0",
+    "mkdocstrings[python]>=0.24.0",
+    "pymdown-extensions>=10.0",
+]
 dev = [
-    "kaxorro[aws,crypto,test]",
+    "kaxorro[aws,crypto,test,docs]",
     "mypy>=1.0.0",
+    "ruff>=0.1.9",
+    "pre-commit>=3.6.0",
 ]
 all = ["kaxorro[aws,crypto]"]
 
@@ -36,10 +46,40 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-v --cov=kaxorro --cov-report=term-missing"
+addopts = "-v --cov=kaxorro --cov-report=term-missing --cov-report=html"
+asyncio_mode = "auto"
 
 [tool.mypy]
 python_version = "3.9"
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "I",      # isort
+    "B",      # flake8-bugbear
+    "C4",     # flake8-comprehensions
+    "UP",     # pyupgrade
+    "SIM",    # flake8-simplify
+]
+ignore = [
+    "E501",   # line too long (handled by formatter)
+    "B008",   # do not perform function calls in argument defaults
+    "SIM108", # use ternary operator instead of if-else
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["kaxorro"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
