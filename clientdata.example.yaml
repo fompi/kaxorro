@@ -1,0 +1,36 @@
+# ClientData Configuration Example
+# Copy this file to ~/.clientdata.yaml and fill in your credentials
+#
+# Usage:
+#   clientdata --client acme cf-zones
+#   clientdata -c acme cf-zone-data example.com --type=a,cname
+#   clientdata -c acme hz-vms -s
+#   clientdata -c acme hz-pcs --format=server_name,server_ip
+
+clients:
+  # Example client with all providers configured
+  acme:
+    cloudflare:
+      # API Token (recommended) - create at https://dash.cloudflare.com/profile/api-tokens
+      # Required permissions: Zone:Read, DNS:Read
+      api_token: "your_cloudflare_api_token_here"
+
+    hetzner:
+      # Cloud API Token - create at https://console.hetzner.cloud/
+      # Go to: Project -> Security -> API Tokens
+      cloud_token: "your_hetzner_cloud_token_here"
+
+      # Robot API credentials - create at https://robot.hetzner.com/
+      # Go to: Settings -> Webservice and app settings
+      robot_user: "your_robot_username"
+      robot_password: "your_robot_password"
+
+  # Example client with only Cloudflare
+  another-client:
+    cloudflare:
+      api_token: "another_cf_token"
+
+  # Example client with only Hetzner Cloud (no dedicated servers)
+  cloud-only:
+    hetzner:
+      cloud_token: "hcloud_token_here"

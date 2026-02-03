@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clientdata"
+version = "0.1.0"
+description = "CLI tool to query client infrastructure data from Cloudflare and Hetzner"
+requires-python = ">=3.9"
+dependencies = [
+    "typer>=0.9.0",
+    "rich>=13.0.0",
+    "httpx>=0.25.0",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+clientdata = "clientdata.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
