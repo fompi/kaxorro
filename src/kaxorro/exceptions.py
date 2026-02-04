@@ -14,9 +14,9 @@ Exception Hierarchy:
     ├── AuthenticationError
     ├── APIError
     └── InvalidFieldError
-"""
 
-from typing import List, Optional
+Requires Python 3.14+.
+"""
 
 
 class KaxorroError(Exception):
@@ -122,7 +122,7 @@ class APIError(KaxorroError):
         ...     print(f"API failed with status {e.status_code}: {e}")
     """
 
-    def __init__(self, message: str, status_code: Optional[int] = None):
+    def __init__(self, message: str, status_code: int | None = None):
         """Initialize APIError.
 
         Args:
@@ -144,7 +144,7 @@ class InvalidFieldError(KaxorroError):
         available_fields: List of valid field names.
     """
 
-    def __init__(self, invalid_fields: List[str], available_fields: List[str]):
+    def __init__(self, invalid_fields: list[str], available_fields: list[str]):
         """Initialize InvalidFieldError.
 
         Args:

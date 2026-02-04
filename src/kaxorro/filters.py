@@ -14,6 +14,8 @@ Filter Expression Syntax:
     - ``field$suffix``: Ends with (case-insensitive)
     - ``field*substring``: Contains (case-insensitive)
 
+Requires Python 3.14+.
+
 Example:
     >>> from kaxorro.filters import FilterExpression, apply_filters, grep_filter
     >>> # Create and use a filter
@@ -32,7 +34,8 @@ Example:
 
 import operator
 import re
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
 
 class FilterExpression:
@@ -57,7 +60,7 @@ class FilterExpression:
         True
     """
 
-    OPERATORS: Dict[str, Callable[[Any, Any], bool]] = {
+    OPERATORS: dict[str, Callable[[Any, Any], bool]] = {
         "==": operator.eq,
         "=": operator.eq,
         "!=": operator.ne,
@@ -118,7 +121,7 @@ class FilterExpression:
 
         raise ValueError(f"Invalid filter expression: {expr}. Use field=value, field~regex, etc.")
 
-    def matches(self, row: Dict[str, Any]) -> bool:
+    def matches(self, row: dict[str, Any]) -> bool:
         """Check if a data row matches this filter.
 
         For comparison operators (>, <, >=, <=), attempts numeric
@@ -145,12 +148,12 @@ class FilterExpression:
             if self.op in (">", "<", ">=", "<="):
                 try:
                     return op_func(float(value), float(self.value))
-                except (ValueError, TypeError):
+                except ValueError, TypeError:  # PEP 758: bracketless except
                     return op_func(str(value), str(self.value))
 
             return op_func(value, self.value)
 
-        except (TypeError, ValueError, re.error):
+        except TypeError, ValueError, re.error:  # PEP 758: bracketless except
             return False
 
     def __repr__(self) -> str:
@@ -158,7 +161,7 @@ class FilterExpression:
         return f"FilterExpression({self.field} {self.op} {self.value})"
 
 
-def parse_filters(filter_strs: List[str]) -> List[FilterExpression]:
+def parse_filters(filter_strs: list[str]) -> list[FilterExpression]:
     """Parse multiple filter expression strings.
 
     Args:
@@ -178,7 +181,7 @@ def parse_filters(filter_strs: List[str]) -> List[FilterExpression]:
     return [FilterExpression(f) for f in filter_strs]
 
 
-def apply_filters(data: List[Dict], filters: List[FilterExpression]) -> List[Dict]:
+def apply_filters(data: list[dict], filters: list[FilterExpression]) -> list[dict]:
     """Apply multiple filters to data with AND logic.
 
     A row must match ALL filters to be included in the result.
@@ -203,11 +206,11 @@ def apply_filters(data: List[Dict], filters: List[FilterExpression]) -> List[Dic
 
 
 def grep_filter(
-    data: List[Dict],
+    data: list[dict],
     pattern: str,
-    fields: Optional[List[str]] = None,
+    fields: list[str] | None = None,
     case_sensitive: bool = False,
-) -> List[Dict]:
+) -> list[dict]:
     """Filter rows where any field matches the pattern.
 
     Similar to grep, searches for pattern matches across multiple fields.
@@ -238,7 +241,7 @@ def grep_filter(
         # Escape pattern if it's not valid regex
         regex = re.compile(re.escape(pattern), flags)
 
-    def matches_row(row: Dict) -> bool:
+    def matches_row(row: dict) -> bool:
         search_fields = fields or list(row.keys())
         return any(
             regex.search(str(row.get(f, "")))
@@ -250,10 +253,10 @@ def grep_filter(
 
 
 def sort_data(
-    data: List[Dict],
+    data: list[dict],
     sort_by: str,
     reverse: bool = False,
-) -> List[Dict]:
+) -> list[dict]:
     """Sort data by a specific field.
 
     Attempts numeric sorting first; falls back to case-insensitive
@@ -275,14 +278,14 @@ def sort_data(
         >>> sort_data(data, "count", reverse=True)
         [{'name': 'A', 'count': 10}, {'name': 'B', 'count': 2}]
     """
-    def sort_key(row: Dict) -> Any:
+    def sort_key(row: dict) -> Any:
         value = row.get(sort_by)
         if value is None:
             return "" if not reverse else "\xff" * 100
         # Try numeric sort
         try:
             return float(value)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:  # PEP 758: bracketless except
             return str(value).lower()
 
     return sorted(data, key=sort_key, reverse=reverse)

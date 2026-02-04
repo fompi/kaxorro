@@ -13,6 +13,8 @@ Features:
     - No-color mode support
     - Consistent error/success/warning message formatting
 
+Requires Python 3.14+.
+
 Example:
     >>> from kaxorro.output import OutputHandler, print_success, print_error
     >>> handler = OutputHandler(default_columns=["name", "status"])
@@ -24,7 +26,7 @@ Example:
 
 Output Modes:
     The OutputHandler supports several modes controlled by flags:
-    - ``--simple``: Single field output, one per line (for scripting)
+    - ``--single/-1``: Single field output, one per line (for scripting)
     - ``--json``: Force JSON output regardless of terminal
     - ``--format``: Specify custom columns to display
     - ``--full``: Show all available columns
@@ -37,7 +39,7 @@ Environment:
 
 import json
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from rich.console import Console
 from rich.table import Table
@@ -140,7 +142,7 @@ def format_value(value: Any) -> str:
     return str(value)
 
 
-def output_json(data: List[Dict[str, Any]]) -> None:
+def output_json(data: list[dict[str, Any]]) -> None:
     """Output data as pretty-printed JSON.
 
     Writes indented JSON to stdout. Non-JSON-serializable values
@@ -161,7 +163,7 @@ def output_json(data: List[Dict[str, Any]]) -> None:
     print(json.dumps(data, indent=2, default=str))
 
 
-def output_simple(data: List[Dict[str, Any]], field: str) -> None:
+def output_simple(data: list[dict[str, Any]], field: str) -> None:
     """Output a single field from each row, one per line.
 
     Useful for scripting where you need a simple list of values.
@@ -180,7 +182,7 @@ def output_simple(data: List[Dict[str, Any]], field: str) -> None:
         print(format_value(value))
 
 
-def output_format(data: List[Dict[str, Any]], fields: List[str]) -> None:
+def output_format(data: list[dict[str, Any]], fields: list[str]) -> None:
     """Output specified fields as a formatted table.
 
     If only one field is specified, uses simple output instead.
@@ -213,7 +215,7 @@ def output_format(data: List[Dict[str, Any]], fields: List[str]) -> None:
     console.print(table)
 
 
-def output_verbose(data: List[Dict[str, Any]], columns: List[str]) -> None:
+def output_verbose(data: list[dict[str, Any]], columns: list[str]) -> None:
     """Output all specified columns as a formatted table.
 
     Similar to output_format but intended for verbose/full output mode.
@@ -238,7 +240,7 @@ def output_verbose(data: List[Dict[str, Any]], columns: List[str]) -> None:
     console.print(table)
 
 
-def validate_fields(fields: List[str], available: List[str]) -> None:
+def validate_fields(fields: list[str], available: list[str]) -> None:
     """Validate that all requested fields exist in available columns.
 
     Args:
@@ -294,14 +296,14 @@ class OutputHandler:
 
     def __init__(
         self,
-        format_fields: Optional[str] = None,
+        format_fields: str | None = None,
         single: bool = False,
         single_field: str = "name",
         full: bool = False,
         output_format: str = "pretty",
         text_delimiter: str = "\t",
-        default_columns: Optional[List[str]] = None,
-        all_columns: Optional[List[str]] = None,
+        default_columns: list[str] | None = None,
+        all_columns: list[str] | None = None,
     ):
         """Initialize output handler with configuration.
 
@@ -324,7 +326,7 @@ class OutputHandler:
         self.default_columns = default_columns or []
         self.all_columns = all_columns or []
 
-    def output(self, data: List[Dict[str, Any]]) -> None:
+    def output(self, data: list[dict[str, Any]]) -> None:
         """Output data based on configuration.
 
         Chooses the appropriate output method based on flags and
@@ -368,7 +370,7 @@ class OutputHandler:
                 output_format(data, columns)
 
 
-def output_text(data: List[Dict[str, Any]], columns: List[str], delimiter: str = "\t") -> None:
+def output_text(data: list[dict[str, Any]], columns: list[str], delimiter: str = "\t") -> None:
     """Output data as plain text with delimiter for shell parsing.
 
     Args:
@@ -387,7 +389,7 @@ def output_text(data: List[Dict[str, Any]], columns: List[str], delimiter: str =
         print(delimiter.join(values))
 
 
-def output_text_single(data: List[Dict[str, Any]], field: str, delimiter: str = "\t") -> None:
+def output_text_single(data: list[dict[str, Any]], field: str, delimiter: str = "\t") -> None:
     """Output a single field from each row as plain text.
 
     Args:

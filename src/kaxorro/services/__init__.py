@@ -20,6 +20,8 @@ Supported Services:
     - ``vms``: Virtual machines / cloud servers
     - ``pcs``: Physical / dedicated servers
 
+Requires Python 3.14+.
+
 Example:
     >>> from kaxorro.config import Config
     >>> from kaxorro.services import query_service
@@ -48,7 +50,7 @@ Caching:
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from ..cache import get_cache
 from ..config import ClientConfig
@@ -68,7 +70,7 @@ def query_service(
     parallel: bool = False,
     max_workers: int = 4,
     **kwargs: Any,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Query a service across all relevant providers.
 
     This is the main entry point for querying infrastructure data.
@@ -150,9 +152,9 @@ def query_service(
 def _query_sequential(
     client: ClientConfig,
     service: str,
-    provider_ids: List[str],
+    provider_ids: list[str],
     **kwargs: Any,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Query providers sequentially, one at a time.
 
     Args:
@@ -164,7 +166,7 @@ def _query_sequential(
     Returns:
         Aggregated results from all providers.
     """
-    all_results: List[Dict[str, Any]] = []
+    all_results: list[dict[str, Any]] = []
 
     for provider_id in provider_ids:
         results = _query_single_provider(client, service, provider_id, **kwargs)
@@ -176,10 +178,10 @@ def _query_sequential(
 def _query_parallel(
     client: ClientConfig,
     service: str,
-    provider_ids: List[str],
+    provider_ids: list[str],
     max_workers: int,
     **kwargs: Any,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Query providers in parallel using a thread pool.
 
     Failed provider queries are logged but don't fail the entire operation.
@@ -194,7 +196,7 @@ def _query_parallel(
     Returns:
         Aggregated results from successful provider queries.
     """
-    all_results: List[Dict[str, Any]] = []
+    all_results: list[dict[str, Any]] = []
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {
@@ -222,7 +224,7 @@ def _query_single_provider(
     service: str,
     provider_id: str,
     **kwargs: Any,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Query a single provider for service data.
 
     Args:
@@ -284,7 +286,7 @@ async def query_service_async(
     use_cache: bool = True,
     refresh: bool = False,
     **kwargs: Any,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Query a service across all providers asynchronously.
 
     Similar to query_service() but uses asyncio for concurrent execution.
@@ -353,7 +355,7 @@ async def query_service_async(
 
     results_list = await asyncio.gather(*tasks, return_exceptions=True)
 
-    all_results: List[Dict[str, Any]] = []
+    all_results: list[dict[str, Any]] = []
     for i, result in enumerate(results_list):
         if isinstance(result, Exception):
             log.warning(
@@ -383,7 +385,7 @@ async def _query_single_provider_async(
     service: str,
     provider_id: str,
     **kwargs: Any,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Query a single provider asynchronously.
 
     Runs the synchronous provider code in a thread pool executor
@@ -399,7 +401,8 @@ async def _query_single_provider_async(
         List of results from the provider.
     """
     # Run sync provider in thread pool to not block event loop
-    loop = asyncio.get_event_loop()
+    # Python 3.14+: prefer get_running_loop() over deprecated get_event_loop()
+    loop = asyncio.get_running_loop()
     return await loop.run_in_executor(
         None,
         _query_single_provider,

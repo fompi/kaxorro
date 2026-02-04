@@ -13,6 +13,8 @@ Features:
     - Selective retry based on HTTP status codes
     - Pre-configured settings for common scenarios
 
+Requires Python 3.14+.
+
 Example:
     >>> from kaxorro.http import with_retry, RetryConfig
     >>> @with_retry(RetryConfig(max_retries=3))
@@ -29,9 +31,10 @@ Backoff Formula:
 
 import random
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import wraps
-from typing import Callable, Optional, Set, TypeVar
+from typing import TypeVar
 
 from .debug import debug_log
 from .exceptions import APIError
@@ -40,7 +43,7 @@ T = TypeVar("T")
 """Type variable for generic return type preservation in decorators."""
 
 # Default HTTP status codes that should trigger a retry
-DEFAULT_RETRY_STATUS_CODES: Set[int] = {429, 500, 502, 503, 504}
+DEFAULT_RETRY_STATUS_CODES: set[int] = {429, 500, 502, 503, 504}
 """HTTP status codes that warrant automatic retry.
 
 - 429: Too Many Requests (rate limited)
@@ -78,7 +81,7 @@ class RetryConfig:
     max_delay: float = 30.0
     exponential_base: float = 2.0
     jitter: bool = True
-    retry_on_status: Set[int] = field(default_factory=lambda: DEFAULT_RETRY_STATUS_CODES.copy())
+    retry_on_status: set[int] = field(default_factory=lambda: DEFAULT_RETRY_STATUS_CODES.copy())
 
 
 def calculate_backoff(attempt: int, config: RetryConfig) -> float:
@@ -111,7 +114,7 @@ def calculate_backoff(attempt: int, config: RetryConfig) -> float:
     return delay
 
 
-def with_retry(config: Optional[RetryConfig] = None):
+def with_retry(config: RetryConfig | None = None):
     """Decorator to add retry behavior to functions that may raise APIError.
 
     Wraps a function to automatically retry on failure when the error
@@ -148,7 +151,7 @@ def with_retry(config: Optional[RetryConfig] = None):
     def decorator(func: Callable[..., T]) -> Callable[..., T]:
         @wraps(func)
         def wrapper(*args, **kwargs) -> T:
-            last_exception: Optional[Exception] = None
+            last_exception: Exception | None = None
 
             for attempt in range(cfg.max_retries + 1):
                 try:

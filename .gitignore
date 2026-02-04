@@ -1,9 +1,11 @@
-# Python
+# Python bytecode and cache
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
+
+# Build artifacts
 build/
 develop-eggs/
 dist/
@@ -17,13 +19,17 @@ sdist/
 var/
 wheels/
 *.egg-info/
+UNKNOWN.egg-info/
 .installed.cfg
 *.egg
+*.manifest
+*.spec
 
 # Virtual environments
 venv/
 ENV/
 .venv/
+.venv-tools/
 .env/
 
 # IDE
@@ -32,28 +38,46 @@ ENV/
 *.swp
 *.swo
 *~
+.project
+.pydevproject
+.settings/
 
 # OS
 .DS_Store
 Thumbs.db
+*.bak
+*.tmp
 
 # Config with secrets
 .clientdata.yaml
 .kaxorro.yaml
 kaxorro.yaml
 *.local.yaml
+.env.local
 
-# Testing
+# Testing (auto-generated)
 .coverage
+.coverage.*
 htmlcov/
 coverage.xml
+*.cover
 .pytest_cache/
+.hypothesis/
 
-# Type checking
+# Type checking (auto-generated)
 .mypy_cache/
+.dmypy.json
+dmypy.json
 
-# Linting
+# Linting (auto-generated)
 .ruff_cache/
 
-# Documentation
+# Documentation (auto-generated from code)
 site/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Logs
+*.log
+logs/

@@ -26,12 +26,10 @@ theme:
     - navigation.instant
     - navigation.tracking
     - navigation.sections
-    - navigation.expand
     - navigation.top
     - search.suggest
     - search.highlight
     - content.code.copy
-    - content.tabs.link
   icon:
     repo: fontawesome/brands/github
 
@@ -64,33 +62,14 @@ markdown_extensions:
       anchor_linenums: true
   - pymdownx.inlinehilite
   - pymdownx.snippets
-  - pymdownx.tabbed:
-      alternate_style: true
   - tables
   - toc:
       permalink: true
 
+# Nav: README + single API page (autodoc from docstrings)
 nav:
-  - Inicio: index.md
-  - Guía de Usuario:
-      - Instalación: user-guide/installation.md
-      - Inicio Rápido: user-guide/quickstart.md
-      - Configuración: user-guide/configuration.md
-      - Comandos: user-guide/commands.md
-      - Proveedores: user-guide/providers.md
-      - Filtros y Búsqueda: user-guide/filters.md
-  - Referencia API:
-      - CLI: api/cli.md
-      - Config: api/config.md
-      - Providers: api/providers.md
-      - Services: api/services.md
-      - Cache: api/cache.md
-      - Logging: api/logging.md
-      - Rate Limiting: api/ratelimit.md
-  - Desarrollo:
-      - Contribuir: development/contributing.md
-      - Arquitectura: development/architecture.md
-      - Changelog: development/changelog.md
+  - Home: index.md
+  - API: api.md
 
 extra:
   social:
