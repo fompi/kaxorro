@@ -1,10 +1,15 @@
 """CLI interface for kaxorro."""
 
+import logging
 import sys
 import time
 import webbrowser
 from pathlib import Path
 from typing import List, Optional
+
+# Silence httpx/httpcore logging before any imports can trigger them
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 import typer
 from rich.console import Console
@@ -1086,16 +1091,20 @@ def main(
 
         Supports flexible order: client cmd args OR cmd client args OR cmd args client
         The first non-command word found is treated as client name.
+        Options (starting with -) are never treated as client names.
         """
         client = None
         command = None
         remaining = []
 
         for a in args:
-            if a in ALL_COMMANDS and command is None:
+            if a.startswith("-"):
+                # Options are never client names, skip them
+                remaining.append(a)
+            elif a in ALL_COMMANDS and command is None:
                 command = a
             elif client is None and a not in ALL_COMMANDS:
-                # First non-command word is the client name
+                # First non-command, non-option word is the client name
                 client = a
             else:
                 # Everything else goes to remaining
@@ -1104,6 +1113,30 @@ def main(
         return client, command, remaining
 
     client_name, command, remaining = parse_args(args)
+
+    # Process options that ended up in remaining (due to flexible arg order)
+    # These override the Typer-parsed values
+    if "--full" in remaining or "-F" in remaining:
+        full = True
+        remaining = [r for r in remaining if r not in ("--full", "-F")]
+    if "--json" in remaining or "-J" in remaining:
+        output_format = "json"
+        remaining = [r for r in remaining if r not in ("--json", "-J")]
+    if "--pretty" in remaining or "-P" in remaining:
+        output_format = "pretty"
+        remaining = [r for r in remaining if r not in ("--pretty", "-P")]
+    if "--refresh" in remaining or "-r" in remaining:
+        refresh = True
+        remaining = [r for r in remaining if r not in ("--refresh", "-r")]
+    # Handle --single/-1 (may have optional value)
+    for r in remaining[:]:
+        if r in ("--single", "-1"):
+            use_single = True
+            remaining.remove(r)
+        elif r.startswith("--single="):
+            use_single = True
+            single_field = r.split("=", 1)[1]
+            remaining.remove(r)
 
     # Normalize list/ls
     if command in ("list", "ls"):

@@ -233,6 +233,10 @@ def configure_logging(
         force=True,
     )
 
+    # Silence noisy third-party loggers
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+
     # Shared processors
     shared_processors = [
         structlog.contextvars.merge_contextvars,

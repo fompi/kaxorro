@@ -116,6 +116,9 @@ def format_value(value: Any) -> str:
     Converts various types to human-readable strings:
     - None -> "-"
     - bool -> "yes" / "no"
+    - int/float -> str(value) (including 0)
+    - empty string -> "-"
+    - empty dict -> "-"
     - list -> comma-separated values
     - other -> str(value)
 
@@ -130,6 +133,8 @@ def format_value(value: Any) -> str:
         '-'
         >>> format_value(True)
         'yes'
+        >>> format_value(0)
+        '0'
         >>> format_value(["a", "b", "c"])
         'a, b, c'
     """
@@ -137,8 +142,18 @@ def format_value(value: Any) -> str:
         return "-"
     if isinstance(value, bool):
         return "yes" if value else "no"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, dict):
+        if not value:
+            return "-"
+        return ", ".join(f"{k}={v}" for k, v in value.items())
     if isinstance(value, list):
+        if not value:
+            return "-"
         return ", ".join(str(v) for v in value)
+    if value == "":
+        return "-"
     return str(value)
 
 
@@ -204,10 +219,10 @@ def output_format(data: list[dict[str, Any]], fields: list[str]) -> None:
         output_simple(data, fields[0])
         return
 
-    table = Table(show_header=True, header_style="bold cyan")
+    table = Table(show_header=True, header_style="bold cyan", box=None)
 
     for field in fields:
-        table.add_column(field.upper())
+        table.add_column(field.upper(), overflow="ellipsis", no_wrap=True)
 
     for row in data:
         table.add_row(*[format_value(row.get(f)) for f in fields])
@@ -229,10 +244,10 @@ def output_verbose(data: list[dict[str, Any]], columns: list[str]) -> None:
         err_console.print("[yellow]No results found[/yellow]")
         return
 
-    table = Table(show_header=True, header_style="bold cyan")
+    table = Table(show_header=True, header_style="bold cyan", box=None)
 
     for col in columns:
-        table.add_column(col.upper())
+        table.add_column(col.upper(), overflow="ellipsis", no_wrap=True)
 
     for row in data:
         table.add_row(*[format_value(row.get(c)) for c in columns])

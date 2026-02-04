@@ -146,9 +146,11 @@ class XCPngProvider(BaseProvider):
                 if record.get("is_control_domain", False):
                     continue
 
-                # Get primary IP from guest metrics if available
+                # Get primary IP and agent info from guest metrics if available
                 ip = ""
                 ipv6 = ""
+                os_version = ""
+                agent_version = ""
                 guest_metrics_ref = record.get("guest_metrics", "OpaqueRef:NULL")
                 if guest_metrics_ref and guest_metrics_ref != "OpaqueRef:NULL":
                     try:
@@ -160,6 +162,11 @@ class XCPngProvider(BaseProvider):
                                 ip = value
                             elif not ipv6 and ":" in value:
                                 ipv6 = value
+                        # Get OS and agent version
+                        os_info = metrics.get("os_version", {})
+                        os_version = os_info.get("name", "") or os_info.get("distro", "")
+                        other = metrics.get("other", {})
+                        agent_version = other.get("feature-xs-tools", "") or other.get("feature-xe-tools", "")
                     except Exception:
                         pass
 
@@ -183,20 +190,51 @@ class XCPngProvider(BaseProvider):
                 }
                 status = status_map.get(power_state, power_state)
 
-                # Get memory in GB
-                memory_mb = int(record.get("memory_static_max", 0)) // (1024 * 1024)
-                vcpus = record.get("VCPUs_max", 0)
-                vm_type = f"{vcpus}vCPU/{memory_mb}MB"
+                # Get memory and CPU
+                memory_bytes = int(record.get("memory_static_max", 0))
+                memory_mb = memory_bytes // (1024 * 1024)
+                memory_gb = memory_bytes // (1024 * 1024 * 1024)
+                vcpus = int(record.get("VCPUs_max", 0))
+
+                # Get disk size from VBDs
+                disk_gb = 0
+                vbd_refs = record.get("VBDs", [])
+                for vbd_ref in vbd_refs:
+                    try:
+                        vbd = self._call("VBD.get_record", vbd_ref)
+                        if vbd.get("type") == "Disk":
+                            vdi_ref = vbd.get("VDI")
+                            if vdi_ref and vdi_ref != "OpaqueRef:NULL":
+                                vdi = self._call("VDI.get_record", vdi_ref)
+                                disk_gb += int(vdi.get("virtual_size", 0)) // (1024 * 1024 * 1024)
+                    except Exception:
+                        pass
 
                 vms.append({
                     "id": record.get("uuid", ""),
                     "name": record.get("name_label", ""),
                     "status": status,
-                    "type": vm_type,
+                    "type": f"{vcpus}vCPU/{memory_mb}MB",
+                    "cpus": vcpus,
+                    "memory": memory_gb if memory_gb > 0 else memory_mb / 1024,
+                    "disk": disk_gb,
                     "datacenter": host_name,
+                    "location": "",
                     "ip": ip,
                     "ipv6": ipv6,
                     "image": record.get("name_description", ""),
+                    "os": os_version,
+                    "agent": agent_version,
+                    "labels": {},
+                    "created": "",
+                    "rescue": False,
+                    "locked": False,
+                    "protected": False,
+                    "backup_window": "",
+                    "volumes": 0,
+                    "load_balancers": 0,
+                    "traffic_out": "",
+                    "traffic_in": "",
                     "provider": self._get_provider_id(),
                 })
 

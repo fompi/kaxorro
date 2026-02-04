@@ -91,24 +91,60 @@ class HetznerCloudProvider(BaseProvider):
         except (AuthenticationError, APIError):
             return False
 
+    def _format_traffic(self, bytes_val: int | None) -> str:
+        """Format traffic bytes to human-readable string."""
+        if not bytes_val:
+            return ""
+        gb = bytes_val / (1024 ** 3)
+        if gb >= 1000:
+            return f"{gb / 1024:.1f}TB"
+        return f"{gb:.1f}GB"
+
     def get_vms(self) -> List[Dict[str, Any]]:
         """Get list of cloud servers (VMs)."""
         servers = self._paginate("/servers", "servers")
 
-        return [
-            {
+        results = []
+        for s in servers:
+            server_type = s.get("server_type") or {}
+            datacenter = s.get("datacenter") or {}
+            public_net = s.get("public_net") or {}
+            image = s.get("image") or {}
+            labels = s.get("labels") or {}
+            protection = s.get("protection") or {}
+
+            # Extract specs
+            cpus = server_type.get("cores", 0)
+            memory_gb = server_type.get("memory", 0)
+            disk_gb = s.get("primary_disk_size") or server_type.get("disk", 0)
+
+            results.append({
                 "id": s["id"],
                 "name": s["name"],
                 "status": s["status"],
-                "type": (s.get("server_type") or {}).get("name", ""),
-                "datacenter": (s.get("datacenter") or {}).get("name", ""),
-                "ip": ((s.get("public_net") or {}).get("ipv4") or {}).get("ip", ""),
-                "ipv6": ((s.get("public_net") or {}).get("ipv6") or {}).get("ip", ""),
-                "image": (s.get("image") or {}).get("name", ""),
+                "type": server_type.get("name", ""),
+                "cpus": cpus,
+                "memory": memory_gb,
+                "disk": disk_gb,
+                "datacenter": datacenter.get("name", ""),
+                "location": datacenter.get("location", {}).get("city", ""),
+                "ip": (public_net.get("ipv4") or {}).get("ip", ""),
+                "ipv6": (public_net.get("ipv6") or {}).get("ip", ""),
+                "image": image.get("name", ""),
+                "labels": labels,
+                "created": s.get("created", "")[:10] if s.get("created") else "",
+                "rescue": s.get("rescue_enabled", False),
+                "locked": s.get("locked", False),
+                "protected": protection.get("delete", False),
+                "backup_window": s.get("backup_window") or "",
+                "volumes": len(s.get("volumes") or []),
+                "load_balancers": len(s.get("load_balancers") or []),
+                "traffic_out": self._format_traffic(s.get("outgoing_traffic")),
+                "traffic_in": self._format_traffic(s.get("ingoing_traffic")),
                 "provider": self.PROVIDER_ID,
-            }
-            for s in servers
-        ]
+            })
+
+        return results
 
     def close(self) -> None:
         """Close the HTTP client."""

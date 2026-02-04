@@ -134,8 +134,13 @@ SERVICES: Dict[str, Dict[str, Any]] = {
     "vms": {
         "name": "Virtual Machines",
         "description": "Cloud VMs / virtual servers",
-        "default_columns": ["name", "status", "type", "ip", "datacenter"],
-        "all_columns": ["id", "name", "status", "type", "datacenter", "ip", "ipv6", "image", "provider"],
+        "default_columns": ["name", "status", "cpus", "memory", "ip", "datacenter"],
+        "all_columns": [
+            "id", "name", "status", "type", "cpus", "memory", "disk",
+            "datacenter", "location", "ip", "ipv6", "image", "os", "agent",
+            "labels", "created", "rescue", "locked", "protected", "backup_window",
+            "volumes", "load_balancers", "traffic_out", "traffic_in", "provider",
+        ],
         "simple_field": "name",
     },
     "pcs": {
