@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.1.2] - 2025-02-04
+
+### Added
+- `--version` / `-V` para mostrar versión
+- Campos adicionales para VMs: `cpus`, `memory`, `disk`, `os`, `agent`, `rescue`, `locked`, `protected`, `backup_window`, `volumes`, `load_balancers`, `traffic_out`, `traffic_in`
+- Versión de OS y agente para VMs de XCP-ng
+
+### Changed
+- Columnas por defecto de VMs: `name`, `status`, `cpus`, `memory`, `ip`, `datacenter`
+- Opciones con argumento soportan espacio o `=`: `-g dom` y `-g=dom` son equivalentes
+- Tablas muestran `...` al truncar valores largos
+
+### Fixed
+- Opciones como `--full` ya no se interpretan como nombre de cliente
+- httpx/httpcore ya no muestran logs HTTP sin `--debug`
+- Labels vacíos muestran `-` en vez de `{}`
+- Valores numéricos `0` se muestran correctamente (no como `-`)
+- Bordes de tabla restaurados
+
+## [0.1.1] - 2025-02-04
+
+### Fixed
+- Versión dinámica en pyproject.toml desde `__init__.py`
+
 ## [0.1.0] - 2025-02-04
 
 ### Changed

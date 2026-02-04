@@ -63,15 +63,17 @@ kaxorro acme domains -T           # Texto plano (tab-delimited)
 kaxorro acme domains -1           # Solo campo principal
 kaxorro acme domains -1=status    # Solo campo específico
 kaxorro acme domains --full       # Todas las columnas
+kaxorro -V                        # Mostrar versión
 ```
 
 ## Filtros
 
 ```bash
-kaxorro acme vms --filter "status=running"
-kaxorro acme domains --filter "name$com"      # termina en "com"
-kaxorro acme vms --filter "name~^web"         # regex
-kaxorro acme vms --grep "prod"                # buscar en todos los campos
+kaxorro acme vms -f status=running            # filtro por campo
+kaxorro acme domains -f "name$com"            # termina en "com"
+kaxorro acme vms -f "name~^web"               # regex
+kaxorro acme vms -g prod                      # buscar en todos los campos
+kaxorro acme vms -g prod -J                   # combinar opciones
 ```
 
 ## Otros comandos

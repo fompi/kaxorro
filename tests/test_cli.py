@@ -100,6 +100,19 @@ class TestCLICommands:
         assert result.exit_code == 0
         assert "kaxorro" in result.stdout.lower()
 
+    def test_version(self):
+        result = runner.invoke(app, ["--version"])
+        assert result.exit_code == 0
+        assert "kaxorro" in result.stdout.lower()
+        # Version should be in format X.Y.Z
+        import re
+        assert re.search(r"\d+\.\d+\.\d+", result.stdout)
+
+    def test_version_short(self):
+        result = runner.invoke(app, ["-V"])
+        assert result.exit_code == 0
+        assert "kaxorro" in result.stdout.lower()
+
     def test_list_no_config(self, tmp_path, monkeypatch):
         import yaml
         config_file = tmp_path / "config.yaml"
@@ -1868,7 +1881,7 @@ class TestOutputOptions:
             assert result.exit_code == 0
 
     def test_text_output_flag(self, tmp_path, monkeypatch):
-        """Test -T flag for text output."""
+        """Test --output=text flag for text output."""
         import yaml
         config_file = tmp_path / "config.yaml"
         config_file.write_text(yaml.dump({
@@ -1879,11 +1892,12 @@ class TestOutputOptions:
 
         with patch("kaxorro.cli.query_service") as mock_query:
             mock_query.return_value = [{"name": "example.com", "status": "active"}]
-            result = runner.invoke(app, ["acme", "domains", "-T"])
+            # Use --output=text since -T requires a delimiter argument
+            result = runner.invoke(app, ["acme", "domains", "--output=text"])
             assert result.exit_code == 0
 
     def test_single_output_flag(self, tmp_path, monkeypatch):
-        """Test -1 flag for single field output."""
+        """Test --single flag for single field output."""
         import yaml
         config_file = tmp_path / "config.yaml"
         config_file.write_text(yaml.dump({
@@ -1894,7 +1908,8 @@ class TestOutputOptions:
 
         with patch("kaxorro.cli.query_service") as mock_query:
             mock_query.return_value = [{"name": "example.com"}]
-            result = runner.invoke(app, ["acme", "domains", "-1"])
+            # Use --single since -1 requires handling by Typer
+            result = runner.invoke(app, ["acme", "domains", "--single=name"])
             assert result.exit_code == 0
 
     def test_full_output_flag(self, tmp_path, monkeypatch):

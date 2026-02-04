@@ -41,7 +41,20 @@ class TestFormatValue:
         assert format_value(["a", "b", "c"]) == "a, b, c"
 
     def test_format_empty_list(self):
-        assert format_value([]) == ""
+        assert format_value([]) == "-"
+
+    def test_format_empty_dict(self):
+        assert format_value({}) == "-"
+
+    def test_format_dict_with_values(self):
+        assert format_value({"env": "prod", "tier": "web"}) == "env=prod, tier=web"
+
+    def test_format_zero(self):
+        """Zero should display as '0', not '-'."""
+        assert format_value(0) == "0"
+
+    def test_format_empty_string(self):
+        assert format_value("") == "-"
 
     def test_format_string(self):
         assert format_value("test") == "test"
@@ -112,9 +125,9 @@ class TestOutputSimple:
         data = [{"name": "server1"}]
         with patch("sys.stdout", new=StringIO()) as fake_out:
             output_simple(data, "missing")
-            # Should output empty string
+            # Should output "-" for missing field
             output = fake_out.getvalue().strip()
-            assert output == ""
+            assert output == "-"
 
 
 class TestOutputHandler:

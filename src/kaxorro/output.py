@@ -219,7 +219,7 @@ def output_format(data: list[dict[str, Any]], fields: list[str]) -> None:
         output_simple(data, fields[0])
         return
 
-    table = Table(show_header=True, header_style="bold cyan", box=None)
+    table = Table(show_header=True, header_style="bold cyan")
 
     for field in fields:
         table.add_column(field.upper(), overflow="ellipsis", no_wrap=True)
@@ -244,7 +244,7 @@ def output_verbose(data: list[dict[str, Any]], columns: list[str]) -> None:
         err_console.print("[yellow]No results found[/yellow]")
         return
 
-    table = Table(show_header=True, header_style="bold cyan", box=None)
+    table = Table(show_header=True, header_style="bold cyan")
 
     for col in columns:
         table.add_column(col.upper(), overflow="ellipsis", no_wrap=True)

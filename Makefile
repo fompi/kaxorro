@@ -18,15 +18,14 @@ help:
 	@echo ""
 	@echo "All commands run inside nix-shell automatically."
 
-# Clean all generated files
+# Clean all generated files (excludes .venv*)
 clean:
 	@echo "Cleaning generated files..."
-	@find . -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
-	@find . -name "*.pyc" -delete 2>/dev/null || true
-	@find . -name "*.pyo" -delete 2>/dev/null || true
-	@find . -name "*.egg-info" -type d -exec rm -rf {} + 2>/dev/null || true
-	@find . -name ".coverage" -delete 2>/dev/null || true
-	@rm -rf htmlcov .pytest_cache .mypy_cache .ruff_cache build dist site docs 2>/dev/null || true
+	@find . -path "./.venv*" -prune -o -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
+	@find . -path "./.venv*" -prune -o -name "*.pyc" -exec rm -f {} + 2>/dev/null || true
+	@find . -path "./.venv*" -prune -o -name "*.pyo" -exec rm -f {} + 2>/dev/null || true
+	@find . -path "./.venv*" -prune -o -name "*.egg-info" -type d -exec rm -rf {} + 2>/dev/null || true
+	@rm -rf htmlcov .coverage .pytest_cache .mypy_cache .ruff_cache build dist site 2>/dev/null || true
 	@echo "Done."
 
 # Run tests with coverage

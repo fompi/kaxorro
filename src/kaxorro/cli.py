@@ -44,6 +44,10 @@ app = typer.Typer(
     no_args_is_help=False,
     invoke_without_command=True,
     add_completion=False,
+    context_settings={
+        "allow_interspersed_args": True,
+        "ignore_unknown_options": True,
+    },
 )
 
 console = Console()
@@ -892,6 +896,14 @@ def _help_callback(value: bool) -> None:
         raise typer.Exit()
 
 
+def _version_callback(value: bool) -> None:
+    """Show version and exit."""
+    if value:
+        from . import __version__
+        console.print(f"kaxorro {__version__}")
+        raise typer.Exit()
+
+
 @app.callback(invoke_without_command=True)
 def main(
     ctx: typer.Context,
@@ -899,8 +911,9 @@ def main(
     subcmd: Optional[str] = typer.Argument(None, help="Subcommand or service"),
     arg: Optional[str] = typer.Argument(None, help="Additional argument"),
     arg2: Optional[str] = typer.Argument(None, help="Additional argument 2"),
-    # Help option (custom handler)
+    # Help and version options (custom handlers)
     help_flag: bool = typer.Option(False, "--help", "-h", callback=_help_callback, is_eager=True, help="Show help"),
+    version_flag: bool = typer.Option(False, "--version", "-V", callback=_version_callback, is_eager=True, help="Show version"),
     # Output format options (--output=X or aliases)
     output: Optional[str] = typer.Option(None, "--output", "-o", help="Output format: pretty|json|text[=DELIM]|no-ansi"),
     pretty: bool = typer.Option(False, "--pretty", "-P", help="Pretty formatted output (default)"),
@@ -1092,15 +1105,31 @@ def main(
         Supports flexible order: client cmd args OR cmd client args OR cmd args client
         The first non-command word found is treated as client name.
         Options (starting with -) are never treated as client names.
+        Options with required arguments consume the next value.
         """
         client = None
         command = None
         remaining = []
 
-        for a in args:
+        # Options that require an argument (without = syntax)
+        opts_with_arg = {"-g", "--grep", "-f", "--filter", "-w", "--watch",
+                        "-c", "--config", "-o", "--output", "--format",
+                        "-T", "--clean-text", "--cache-ttl"}
+
+        i = 0
+        while i < len(args):
+            a = args[i]
             if a.startswith("-"):
-                # Options are never client names, skip them
-                remaining.append(a)
+                # Check if this option requires an argument
+                opt_name = a.split("=")[0]  # Handle --grep=foo
+                if "=" not in a and opt_name in opts_with_arg:
+                    # Consume next arg as the option value
+                    remaining.append(a)
+                    if i + 1 < len(args) and not args[i + 1].startswith("-"):
+                        remaining.append(args[i + 1])
+                        i += 1
+                else:
+                    remaining.append(a)
             elif a in ALL_COMMANDS and command is None:
                 command = a
             elif client is None and a not in ALL_COMMANDS:
@@ -1109,6 +1138,7 @@ def main(
             else:
                 # Everything else goes to remaining
                 remaining.append(a)
+            i += 1
 
         return client, command, remaining
 
@@ -1137,6 +1167,39 @@ def main(
             use_single = True
             single_field = r.split("=", 1)[1]
             remaining.remove(r)
+
+    # Handle --grep/-g (with space or =)
+    i = 0
+    while i < len(remaining):
+        r = remaining[i]
+        if r.startswith("--grep=") or r.startswith("-g="):
+            grep = r.split("=", 1)[1]
+            remaining.pop(i)
+        elif r in ("--grep", "-g") and i + 1 < len(remaining):
+            grep = remaining[i + 1]
+            remaining.pop(i)
+            remaining.pop(i)
+        else:
+            i += 1
+
+    # Handle --filter/-f (with space or =, can be multiple)
+    i = 0
+    while i < len(remaining):
+        r = remaining[i]
+        if r.startswith("--filter=") or r.startswith("-f="):
+            val = r.split("=", 1)[1]
+            if filter_expr is None:
+                filter_expr = []
+            filter_expr.append(val)
+            remaining.pop(i)
+        elif r in ("--filter", "-f") and i + 1 < len(remaining):
+            if filter_expr is None:
+                filter_expr = []
+            filter_expr.append(remaining[i + 1])
+            remaining.pop(i)
+            remaining.pop(i)
+        else:
+            i += 1
 
     # Normalize list/ls
     if command in ("list", "ls"):
